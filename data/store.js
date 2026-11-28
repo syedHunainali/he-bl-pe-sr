@@ -3,8 +3,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getStore } from '@netlify/blobs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = (typeof import.meta !== 'undefined' && import.meta.url)
+  ? path.dirname(fileURLToPath(import.meta.url))
+  : path.resolve(process.env.LAMBDA_TASK_ROOT || process.cwd(), 'data');
 const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
 const READ_DATA_DIRS = [

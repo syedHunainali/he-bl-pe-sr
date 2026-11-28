@@ -18,8 +18,9 @@ import bcrypt from 'bcryptjs';
 import { store, saveMediaBlob, getMediaBlob } from './data/store.js';
 import { renderPageWithMeta, generateSitemapXml, generateRobotsTxt } from './seo.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = (typeof import.meta !== 'undefined' && import.meta.url)
+  ? path.dirname(fileURLToPath(import.meta.url))
+  : (process.env.LAMBDA_TASK_ROOT || process.cwd());
 const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
 const app = express();
