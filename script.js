@@ -1,36 +1,27 @@
-// Import Firebase functions from the latest SDK
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getFirestore, collection, addDoc, onSnapshot, query, doc, setDoc, getDocs, updateDoc, deleteDoc, writeBatch, where, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-// --- FIREBASE SETUP ---
-const firebaseConfig = {
-    apiKey: "AIzaSyCJnref7x3qqdtlFGtt-c6lZjUcmlfYK0I",
-    authDomain: "herbal-pansar.firebaseapp.com",
-    projectId: "herbal-pansar",
-    storageBucket: "herbal-pansar.appspot.com",
-    messagingSenderId: "983071124936",
-    appId: "1:983071124936:web:48a7cdd989a0d94d77e4fd",
-    measurementId: "G-CR0L1L84WP"
-};
-
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-
 // --- CONSTANTS ---
 const DISCOUNT_RATE = 0.07;
-const SUPER_ADMIN_EMAIL = 'superadmin@gmail.com';
-const SUPER_ADMIN_PASSWORD = 'superadmin123';
 
 // --- URL ROUTER ---
 class Router {
     constructor() {
         this.routes = {
             '/': () => this.showHome(),
+            '/dry-fruits': () => this.showCategory('dry-fruits'),
+            '/herbal-tea': () => this.showCategory('herbal-tea'),
+            '/honey': () => this.showCategory('honey'),
+            '/seeds': () => this.showCategory('seeds'),
+            '/supplements': () => this.showCategory('supplements'),
+            '/custom-formula': () => this.showCategory('custom-formula'),
+            '/cold-pressed-oil': () => this.showCategory('cold-pressed-oil'),
+            '/essential-oils': () => this.showCategory('essential-oils'),
+            '/herbs': () => this.showCategory('herbs'),
             '/category/:category': (params) => this.showCategory(params.category),
             '/product/:category/:id': (params) => this.showProduct(params.category, params.id),
             '/cart': () => showPage('cart'),
             '/checkout': () => showPage('checkout'),
+            '/book-appointment': () => showPage('appointment'),
             '/appointment': () => showPage('appointment'),
+            '/contact': () => showPage('contact'),
             '/login': () => showPage('login'),
             '/admin': () => showPage('admin'),
             '/search': () => this.handleSearch()
@@ -38,9 +29,10 @@ class Router {
         
         window.addEventListener('popstate', () => this.handleRoute());
         document.addEventListener('click', (e) => {
-            if (e.target.matches('[data-route]')) {
+            const link = e.target.closest('[data-route]');
+            if (link) {
                 e.preventDefault();
-                this.navigate(e.target.getAttribute('data-route'));
+                this.navigate(link.getAttribute('data-route'));
             }
         });
     }
@@ -55,10 +47,8 @@ class Router {
     }
 
     handleRoute() {
-        const path = window.location.pathname;
-        const queryParams = new URLSearchParams(window.location.search);
+        const path = window.location.pathname.replace(/\/$/, '') || '/';
         
-        // Try to match route
         for (const [route, handler] of Object.entries(this.routes)) {
             const params = this.matchRoute(route, path);
             if (params) {
@@ -67,8 +57,8 @@ class Router {
             }
         }
         
-        // 404 - redirect to home
-        this.navigate('/', true);
+        // Fallback: Show home without force redirecting
+        this.showHome();
     }
 
     matchRoute(route, path) {
@@ -103,14 +93,14 @@ class Router {
             renderProductDetailPage(product);
             showPage('product-detail');
         } else {
-            this.navigate('/', true);
+            showPage('home');
         }
     }
 
     handleSearch() {
         const query = new URLSearchParams(window.location.search).get('q');
         if (query) {
-            elements.searchInputEl.value = query;
+            if (elements.searchInputEl) elements.searchInputEl.value = query;
             performSearch(query);
         }
     }
@@ -118,25 +108,43 @@ class Router {
 
 const router = new Router();
 
-// --- ADMIN HIERARCHY SYSTEM ---
+// --- AUTH FETCH HELPER ---
+function authFetch(url, options = {}) {
+    const token = localStorage.getItem('admin_token');
+    const headers = { ...(options.headers || {}) };
+    if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+    return fetch(url, { ...options, headers });
+}
+
+// --- ADMIN SYSTEM ---
 class AdminSystem {
     constructor() {
-        this.superAdmin = null;
         this.admins = [];
         this.activityLog = [];
         this.categories = [];
+        this.orders = [];
+        this.appointments = [];
     }
 
     async initialize() {
-        await this.loadAdmins();
-        await this.loadCategories();
-        await this.loadActivityLog();
+        await Promise.allSettled([
+            this.loadCategories(),
+            this.loadAdmins(),
+            this.loadActivityLog(),
+            this.loadOrders(),
+            this.loadAppointments()
+        ]);
     }
 
     async loadAdmins() {
+        if (!this.isAdmin()) return;
         try {
-            const adminsSnapshot = await getDocs(collection(db, "admins"));
-            this.admins = adminsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const res = await authFetch('/api/admin/admins');
+            if (res.ok) {
+                this.admins = await res.json();
+            }
         } catch (error) {
             console.error("Error loading admins:", error);
         }
@@ -144,11 +152,12 @@ class AdminSystem {
 
     async loadCategories() {
         try {
-            const categoriesSnapshot = await getDocs(collection(db, "categories"));
-            this.categories = categoriesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const res = await fetch('/api/categories');
+            if (res.ok) {
+                this.categories = await res.json();
+            }
         } catch (error) {
             console.error("Error loading categories:", error);
-            // Set default categories if none exist
             this.categories = [
                 { id: 'dry-fruits', name: 'Dry Fruits', slug: 'dry-fruits' },
                 { id: 'herbal-tea', name: 'Herbal Tea', slug: 'herbal-tea' },
@@ -164,53 +173,58 @@ class AdminSystem {
     }
 
     async loadActivityLog() {
+        if (!this.isAdmin()) return;
         try {
-            const activityQuery = query(
-                collection(db, "activity_log"),
-                orderBy("timestamp", "desc")
-            );
-            const snapshot = await getDocs(activityQuery);
-            this.activityLog = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const res = await authFetch('/api/admin/activity');
+            if (res.ok) {
+                this.activityLog = await res.json();
+            }
         } catch (error) {
             console.error("Error loading activity log:", error);
         }
     }
 
-    async logActivity(action, details, performedBy) {
+    async loadOrders() {
         try {
-            await addDoc(collection(db, "activity_log"), {
-                action,
-                details,
-                performedBy: performedBy || (currentUser ? currentUser.email : 'system'),
-                timestamp: serverTimestamp(),
-                date: new Date().toISOString()
-            });
-            await this.loadActivityLog();
+            const res = await authFetch('/api/admin/orders');
+            if (res.ok) {
+                this.orders = await res.json();
+                renderOrders(this.orders);
+            } else if (res.status === 401 || res.status === 403) {
+                renderOrders([]);
+            }
         } catch (error) {
-            console.error("Error logging activity:", error);
+            console.error("Error loading orders:", error);
+            renderOrders([]);
+        }
+    }
+
+    async loadAppointments() {
+        try {
+            const res = await authFetch('/api/admin/appointments');
+            if (res.ok) {
+                this.appointments = await res.json();
+                renderAppointments(this.appointments);
+            } else if (res.status === 401 || res.status === 403) {
+                renderAppointments([]);
+            }
+        } catch (error) {
+            console.error("Error loading appointments:", error);
+            renderAppointments([]);
         }
     }
 
     async addAdmin(email, name, password) {
-        if (this.admins.length >= 4) {
-            throw new Error("Maximum 4 admins allowed");
-        }
-        
         try {
-            const newAdmin = {
-                email,
-                name,
-                password,
-                role: 'admin',
-                addedBy: currentUser.email,
-                addedAt: new Date().toISOString(),
-                active: true
-            };
-            
-            const docRef = await addDoc(collection(db, "admins"), newAdmin);
-            await this.logActivity('ADMIN_ADDED', `Admin ${name} (${email}) was added`, currentUser.email);
+            const res = await authFetch('/api/admin/admins', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, name, password })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to add admin');
             await this.loadAdmins();
-            return docRef.id;
+            return data.admin;
         } catch (error) {
             console.error("Error adding admin:", error);
             throw error;
@@ -219,9 +233,8 @@ class AdminSystem {
 
     async removeAdmin(adminId) {
         try {
-            const admin = this.admins.find(a => a.id === adminId);
-            await deleteDoc(doc(db, "admins", adminId));
-            await this.logActivity('ADMIN_REMOVED', `Admin ${admin.name} (${admin.email}) was removed`, currentUser.email);
+            const res = await authFetch(`/api/admin/admins/${adminId}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error('Failed to remove admin');
             await this.loadAdmins();
         } catch (error) {
             console.error("Error removing admin:", error);
@@ -231,13 +244,12 @@ class AdminSystem {
 
     async toggleAdminStatus(adminId, active) {
         try {
-            const admin = this.admins.find(a => a.id === adminId);
-            await updateDoc(doc(db, "admins", adminId), { active });
-            await this.logActivity(
-                active ? 'ADMIN_ACTIVATED' : 'ADMIN_DEACTIVATED',
-                `Admin ${admin.name} was ${active ? 'activated' : 'deactivated'}`,
-                currentUser.email
-            );
+            const res = await authFetch(`/api/admin/admins/${adminId}/toggle`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ active })
+            });
+            if (!res.ok) throw new Error('Failed to update admin status');
             await this.loadAdmins();
         } catch (error) {
             console.error("Error toggling admin status:", error);
@@ -247,11 +259,15 @@ class AdminSystem {
 
     async addCategory(name, slug) {
         try {
-            const newCategory = { name, slug, addedAt: new Date().toISOString() };
-            const docRef = await addDoc(collection(db, "categories"), newCategory);
-            await this.logActivity('CATEGORY_ADDED', `Category "${name}" was added`, currentUser.email);
+            const res = await authFetch('/api/admin/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, slug })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to add category');
             await this.loadCategories();
-            return docRef.id;
+            return data.category;
         } catch (error) {
             console.error("Error adding category:", error);
             throw error;
@@ -260,9 +276,8 @@ class AdminSystem {
 
     async deleteCategory(categoryId) {
         try {
-            const category = this.categories.find(c => c.id === categoryId);
-            await deleteDoc(doc(db, "categories", categoryId));
-            await this.logActivity('CATEGORY_DELETED', `Category "${category.name}" was deleted`, currentUser.email);
+            const res = await authFetch(`/api/admin/categories/${categoryId}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error('Failed to delete category');
             await this.loadCategories();
         } catch (error) {
             console.error("Error deleting category:", error);
@@ -272,12 +287,13 @@ class AdminSystem {
 
     async assignOrderToAdmin(orderId, adminEmail) {
         try {
-            await updateDoc(doc(db, "orders", orderId), {
-                assignedTo: adminEmail,
-                assignedAt: new Date().toISOString(),
-                assignedBy: currentUser.email
+            const res = await authFetch(`/api/admin/orders/${orderId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ assignedTo: adminEmail })
             });
-            await this.logActivity('ORDER_ASSIGNED', `Order ${orderId} assigned to ${adminEmail}`, currentUser.email);
+            if (!res.ok) throw new Error('Failed to assign order');
+            await this.loadOrders();
         } catch (error) {
             console.error("Error assigning order:", error);
             throw error;
@@ -285,11 +301,11 @@ class AdminSystem {
     }
 
     isSuperAdmin() {
-        return currentUser && currentUser.email === SUPER_ADMIN_EMAIL;
+        return currentUser && currentUser.role === 'superadmin';
     }
 
     isAdmin() {
-        return currentUser && (this.isSuperAdmin() || this.admins.some(a => a.email === currentUser.email && a.active));
+        return currentUser && (currentUser.role === 'superadmin' || currentUser.role === 'admin');
     }
 }
 
@@ -297,7 +313,7 @@ const adminSystem = new AdminSystem();
 
 // --- STATE MANAGEMENT ---
 let allProducts = [];
-let cart = [];
+let cart = JSON.parse(localStorage.getItem('mp_cart') || '[]');
 let customFormula = [];
 let lastViewedCategory = 'home';
 let currentUser = null;
@@ -352,6 +368,10 @@ const elements = {
     csvFileInputEl: document.getElementById('csv-file-input'),
     bulkUploadStatusEl: document.getElementById('bulk-upload-status'),
     appointmentTooltip: document.getElementById('appointment-tooltip'),
+    oilVariantsSection: document.getElementById('oil-variants-section'),
+    editOilVariantsSection: document.getElementById('edit-oil-variants-section'),
+    productCategorySelect: document.getElementById('product-category'),
+    editProductCategorySelect: document.getElementById('edit-product-category')
 };
 
 // --- UTILITY FUNCTIONS ---
@@ -382,13 +402,38 @@ window.navigateTo = function(path) {
     router.navigate(path);
 };
 
+function syncSingleH1(activePageId) {
+    // Keep strictly one active H1 in the DOM at any time
+    document.querySelectorAll('main .page h1').forEach(h1 => {
+        const pageEl = h1.closest('.page');
+        if (!pageEl || pageEl.id !== activePageId + '-page') {
+            const h2 = document.createElement('h2');
+            Array.from(h1.attributes).forEach(attr => h2.setAttribute(attr.name, attr.value));
+            h2.innerHTML = h1.innerHTML;
+            h1.replaceWith(h2);
+        }
+    });
+
+    const targetPage = document.getElementById(activePageId + '-page');
+    if (targetPage && !targetPage.querySelector('h1')) {
+        const targetHeading = targetPage.querySelector('.home-primary-heading, .page-header h2, .appointment-container h2, .auth-container h2');
+        if (targetHeading && targetHeading.tagName.toLowerCase() === 'h2') {
+            const h1 = document.createElement('h1');
+            Array.from(targetHeading.attributes).forEach(attr => h1.setAttribute(attr.name, attr.value));
+            h1.innerHTML = targetHeading.innerHTML;
+            targetHeading.replaceWith(h1);
+        }
+    }
+}
+
 window.showPage = function(pageId) {
     requestAnimationFrame(() => {
         elements.pages.forEach(page => page.classList.add('hidden'));
         const targetPage = document.getElementById(pageId + '-page');
         if (targetPage) {
             targetPage.classList.remove('hidden');
-            if (!['cart', 'checkout', 'product-detail', 'order-success', 'login', 'admin', 'search-results', 'appointment'].includes(pageId)) {
+            syncSingleH1(pageId);
+            if (!['cart', 'checkout', 'product-detail', 'order-success', 'login', 'admin', 'search-results', 'appointment', 'contact'].includes(pageId)) {
                 lastViewedCategory = pageId;
             }
         }
@@ -397,7 +442,7 @@ window.showPage = function(pageId) {
         if (pageId === 'checkout') renderCheckoutPage();
         if (pageId === 'admin') renderAdminPanel();
         if (pageId === 'appointment') setMinimumAppointmentDate();
-
+        
         closeMobileSearch();
         closeMobileMenu();
     });
@@ -425,17 +470,59 @@ function renderProducts(productsToRender, containerId) {
     productsToRender.forEach(p => {
         const productCard = document.createElement('div');
         productCard.className = 'product-card';
+        productCard.dataset.productId = p.id;
+
         const weightDisplay = p.weight ? `<span class="product-weight">(${p.weight}g)</span>` : '';
+        
+        // Oil 3-Size (ml) Variants Handling
+        let variantSelectorHtml = '';
+        let initialSalePrice = p.salePrice;
+        let initialOrigPrice = p.originalPrice;
+        let initialSize = '';
+
+        if (p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0) {
+            const firstVariant = p.variants[0];
+            initialSalePrice = firstVariant.salePrice || (firstVariant.originalPrice * (1 - DISCOUNT_RATE));
+            initialOrigPrice = firstVariant.originalPrice;
+            initialSize = firstVariant.size;
+
+            productCard.dataset.selectedSize = initialSize;
+            productCard.dataset.selectedSalePrice = initialSalePrice;
+            productCard.dataset.selectedOrigPrice = initialOrigPrice;
+
+            variantSelectorHtml = `
+                <div class="variant-size-selector" data-product-id="${p.id}">
+                    ${p.variants.map((v, i) => `
+                        <button type="button" class="size-option-btn ${i === 0 ? 'active' : ''}" 
+                                data-product-id="${p.id}"
+                                data-size="${v.size}" 
+                                data-orig-price="${v.originalPrice}" 
+                                data-sale-price="${v.salePrice || (v.originalPrice * (1 - DISCOUNT_RATE))}">
+                            ${v.size}
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        const discPct = Math.round(Number(p.discountPercent ?? (DISCOUNT_RATE * 100)));
+        const badgeHtml = discPct > 0 ? `<div class="discount-badge">${discPct}% OFF</div>` : '';
+
         productCard.innerHTML = `
-            <div class="product-image" onclick="navigateTo('/product/${p.category}/${p.id}')">
-                <img src="${p.image}" alt="${p.name}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/300x300/ccc/ffffff?text=Image+Not+Found';">
-                <div class="discount-badge">${(DISCOUNT_RATE * 100).toFixed(0)}% OFF</div>
+            <div class="product-image">
+                <a href="/product/${p.category}/${p.id}" data-route="/product/${p.category}/${p.id}">
+                    <img src="${p.image}" alt="${p.name} – Mubarak Pansar" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/300x300/ccc/ffffff?text=Image+Not+Found';">
+                </a>
+                ${badgeHtml}
             </div>
             <div class="product-info">
-                <h3 onclick="navigateTo('/product/${p.category}/${p.id}')">${p.name}${weightDisplay}</h3>
+                <h3><a href="/product/${p.category}/${p.id}" data-route="/product/${p.category}/${p.id}">${p.name}${weightDisplay}</a></h3>
+                
+                ${variantSelectorHtml}
+
                 <div class="product-price">
-                    <span class="price-sale">Rs.${p.salePrice.toFixed(2)}</span>
-                    <span class="price-original">Rs.${p.originalPrice.toFixed(2)}</span>
+                    <span class="price-sale">Rs.${initialSalePrice.toFixed(2)}</span>
+                    <span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>
                 </div>
                 <div class="quantity-controls" data-product-id="${p.id}">
                     <button class="quantity-btn">-</button>
@@ -459,19 +546,56 @@ function renderProductDetailPage(product) {
     }
     
     const weightDisplay = product.weight ? `<span class="product-weight">(${product.weight}g)</span>` : '';
+    
+    // Oil 3-Size Variants for Detail Page
+    let variantSelectorHtml = '';
+    let initialSalePrice = product.salePrice;
+    let initialOrigPrice = product.originalPrice;
+    let initialSize = '';
+
+    if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
+        const firstVariant = product.variants[0];
+        initialSalePrice = firstVariant.salePrice || (firstVariant.originalPrice * (1 - DISCOUNT_RATE));
+        initialOrigPrice = firstVariant.originalPrice;
+        initialSize = firstVariant.size;
+
+        variantSelectorHtml = `
+            <div class="product-detail-variants">
+                <label>Select Bottle Size:</label>
+                <div class="variant-size-selector" data-product-id="${product.id}" style="justify-content: flex-start;">
+                    ${product.variants.map((v, i) => `
+                        <button type="button" class="size-option-btn ${i === 0 ? 'active' : ''}" 
+                                data-product-id="${product.id}"
+                                data-size="${v.size}" 
+                                data-orig-price="${v.originalPrice}" 
+                                data-sale-price="${v.salePrice || (v.originalPrice * (1 - DISCOUNT_RATE))}">
+                            ${v.size}
+                        </button>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
 
     elements.productDetailContentEl.innerHTML = `
-        <a href="#" onclick="navigateTo('/category/${product.category}')" class="back-link">&larr; Back to ${product.category}</a>
-        <div class="product-detail-container">
+        <a href="/${product.category}" data-route="/${product.category}" class="back-link">&larr; Back to ${product.category.replace(/-/g, ' ')}</a>
+        <div class="product-detail-container" data-product-id="${product.id}" 
+             data-selected-size="${initialSize}" 
+             data-selected-sale-price="${initialSalePrice}" 
+             data-selected-orig-price="${initialOrigPrice}">
             <div class="product-detail-image">
-                <img src="${product.image}" alt="${product.name}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/400x400/ccc/ffffff?text=Image+Not+Found';">
+                <img src="${product.image}" alt="${product.name} – Mubarak Pansar" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/400x400/ccc/ffffff?text=Image+Not+Found';">
             </div>
             <div class="product-detail-info">
                 <h1>${product.name}${weightDisplay}</h1>
+                
+                ${variantSelectorHtml}
+
                 <div class="product-price">
-                     <span class="price-sale">Rs.${product.salePrice.toFixed(2)}</span>
-                     <span class="price-original">Rs.${product.originalPrice.toFixed(2)}</span>
+                     <span class="price-sale">Rs.${initialSalePrice.toFixed(2)}</span>
+                     <span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>
                 </div>
+                <p><strong>Availability:</strong> In Stock</p>
                 <p>${product.description || 'No description available.'}</p>
                 <div class="quantity-controls" data-product-id="${product.id}">
                     <button class="quantity-btn">-</button>
@@ -484,19 +608,15 @@ function renderProductDetailPage(product) {
     `;
 }
 
-// Update navigation links to use new router
+// Update navigation links to use clean router
 function updateNavigationLinks() {
     document.querySelectorAll('a[onclick*="showPage"]').forEach(link => {
-        const match = link.getAttribute('onclick').match(/showPage\('([^']+)'\)/);
+        const match = link.getAttribute('onclick')?.match(/showPage\('([^']+)'\)/);
         if (match) {
             const page = match[1];
-            if (page === 'home') {
-                link.setAttribute('data-route', '/');
-            } else if (['dry-fruits', 'herbal-tea', 'honey', 'seeds', 'supplements', 'custom-formula', 'cold-pressed-oil', 'essential-oils', 'herbs'].includes(page)) {
-                link.setAttribute('data-route', `/category/${page}`);
-            } else {
-                link.setAttribute('data-route', `/${page}`);
-            }
+            const routePath = page === 'home' ? '/' : (page === 'appointment' ? '/book-appointment' : `/${page}`);
+            link.setAttribute('href', routePath);
+            link.setAttribute('data-route', routePath);
             link.removeAttribute('onclick');
         }
     });
@@ -504,214 +624,154 @@ function updateNavigationLinks() {
 
 // Enhanced search with URL
 function performSearch(query) {
+    const q = query.toLowerCase().trim();
     const results = allProducts.filter(p =>
-        p.name.toLowerCase().includes(query.toLowerCase()) ||
-        p.description.toLowerCase().includes(query.toLowerCase())
+        (p.name && p.name.toLowerCase().includes(q)) ||
+        (p.description && p.description.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q))
     );
     
     renderProducts(results, 'search-results-grid');
     showPage('search-results');
-    document.getElementById('search-results-title').textContent = `Results for "${query}"`;
+    const titleEl = document.getElementById('search-results-title');
+    if (titleEl) titleEl.textContent = `Results for "${query}"`;
 }
 
 const handleSearch = debounce(() => {
-    const query = elements.searchInputEl.value.trim();
+    const query = elements.searchInputEl ? elements.searchInputEl.value.trim() : '';
     if (query.length > 0) {
         router.navigate(`/search?q=${encodeURIComponent(query)}`);
     }
 }, 300);
 
-// Render Admin Panel with new hierarchy
+// Render Admin Panel
 async function renderAdminPanel() {
     if (!currentUser || !adminSystem.isAdmin()) {
-        showAlert("You do not have permission to view this page.");
-        router.navigate('/');
+        showAlert("Please log in as an administrator.");
+        router.navigate('/login');
         return;
     }
     
     const isSuperAdmin = adminSystem.isSuperAdmin();
-    
-    // Show/hide tabs based on role
     const adminTabsContainer = document.querySelector('.admin-tabs');
-    if (isSuperAdmin) {
-        // Super admin sees all tabs
-        adminTabsContainer.innerHTML = `
-            <div class="admin-tab active" onclick="showAdminContent('orders')">Orders</div>
-            <div class="admin-tab" onclick="showAdminContent('appointments')">Appointments</div>
-            <div class="admin-tab" onclick="showAdminContent('products')">Add Product</div>
-            <div class="admin-tab" onclick="showAdminContent('manage')">Manage Products</div>
-            <div class="admin-tab" onclick="showAdminContent('admins')">Manage Admins</div>
-            <div class="admin-tab" onclick="showAdminContent('categories')">Manage Categories</div>
-            <div class="admin-tab" onclick="showAdminContent('activity')">Activity Log</div>
-        `;
-    } else {
-        // Regular admin sees limited tabs
-        adminTabsContainer.innerHTML = `
-            <div class="admin-tab active" onclick="showAdminContent('orders')">My Orders</div>
-            <div class="admin-tab" onclick="showAdminContent('appointments')">Appointments</div>
-            <div class="admin-tab" onclick="showAdminContent('products')">Add Product</div>
-            <div class="admin-tab" onclick="showAdminContent('manage')">Manage Products</div>
-        `;
-    }
-    
-    // Load orders
-    const ordersQuery = isSuperAdmin 
-        ? query(collection(db, "orders"))
-        : query(collection(db, "orders"), where("assignedTo", "==", currentUser.email));
-        
-    onSnapshot(ordersQuery, (querySnapshot) => {
-        const orders = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        renderOrders(orders, isSuperAdmin);
-    });
-
-    // Load appointments
-    const appointmentsQuery = query(collection(db, "appointments"));
-    onSnapshot(appointmentsQuery, (querySnapshot) => {
-        const appointments = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        renderAppointments(appointments);
-    });
-
-    renderAdminProductsList();
-    
-    if (isSuperAdmin) {
-        renderAdminManagement();
-        renderCategoryManagement();
-        renderActivityLog();
-    }
-}
-
-// Render orders with assignment capability
-function renderOrders(orders, isSuperAdmin) {
-    if (orders.length === 0) {
-        elements.ordersListEl.innerHTML = '<p>No orders received yet.</p>';
-        return;
-    }
-    
-    orders.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-    const fragment = createDocumentFragment();
-    orders.forEach(order => {
-        const orderElement = document.createElement('div');
-        orderElement.className = 'order-record';
-        
-        const isFulfilled = order.status === 'fulfilled';
-        const assignedTo = order.assignedTo || 'Unassigned';
-        let orderItemsHtml = '';
-        if (order.items && Array.isArray(order.items)) {
-            orderItemsHtml = order.items.map(item => `<li>${item.name} (x${item.quantity})</li>`).join('');
-        }
-
-        let assignmentHtml = '';
+    if (adminTabsContainer) {
         if (isSuperAdmin) {
-            assignmentHtml = `
-                <p><strong>Assigned To:</strong> ${assignedTo}</p>
-                <select class="assign-order-select" data-order-id="${order.id}">
-                    <option value="">Assign to Admin...</option>
-                    ${adminSystem.admins.filter(a => a.active).map(admin => 
-                        `<option value="${admin.email}" ${order.assignedTo === admin.email ? 'selected' : ''}>${admin.name} (${admin.email})</option>`
-                    ).join('')}
-                </select>
+            adminTabsContainer.innerHTML = `
+                <div class="admin-tab active" data-tab="orders" onclick="showAdminContent('orders')">Orders</div>
+                <div class="admin-tab" data-tab="appointments" onclick="showAdminContent('appointments')">Appointments</div>
+                <div class="admin-tab" data-tab="products" onclick="showAdminContent('products')">Add Product</div>
+                <div class="admin-tab" data-tab="manage" onclick="showAdminContent('manage')">Manage Products</div>
+                <div class="admin-tab" data-tab="discounts" onclick="showAdminContent('discounts')">Discounts &amp; Sales</div>
+                <div class="admin-tab" data-tab="cms" onclick="showAdminContent('cms')">Banners &amp; Store CMS</div>
+                <div class="admin-tab" data-tab="admins" onclick="showAdminContent('admins')">Manage Admins</div>
+                <div class="admin-tab" data-tab="categories" onclick="showAdminContent('categories')">Manage Categories</div>
+                <div class="admin-tab" data-tab="activity" onclick="showAdminContent('activity')">Activity Log</div>
+            `;
+        } else {
+            adminTabsContainer.innerHTML = `
+                <div class="admin-tab active" data-tab="orders" onclick="showAdminContent('orders')">Orders</div>
+                <div class="admin-tab" data-tab="appointments" onclick="showAdminContent('appointments')">Appointments</div>
+                <div class="admin-tab" data-tab="products" onclick="showAdminContent('products')">Add Product</div>
+                <div class="admin-tab" data-tab="manage" onclick="showAdminContent('manage')">Manage Products</div>
+                <div class="admin-tab" data-tab="discounts" onclick="showAdminContent('discounts')">Discounts &amp; Sales</div>
+                <div class="admin-tab" data-tab="cms" onclick="showAdminContent('cms')">Banners &amp; Store CMS</div>
             `;
         }
-
-        orderElement.innerHTML = `
-            <h4>Order from: ${order.customer.name}</h4>
-            <p><strong>Order ID:</strong> ${order.id}</p>
-            <p><strong>Date:</strong> ${new Date(order.date).toLocaleString()}</p>
-            <p><strong>Contact:</strong> ${order.customer.email} | ${order.customer.phone}</p>
-            <p><strong>Address:</strong> ${order.customer.address}</p>
-            <p><strong>Payment Method:</strong> ${order.paymentMethod}</p>
-            <p><strong>Total:</strong> Rs. ${order.total.toFixed(2)}</p>
-            ${assignmentHtml}
-            <details>
-                <summary>View Items (${order.items.length})</summary>
-                <ul>${orderItemsHtml}</ul>
-            </details>
-            <button 
-                class="btn-fulfillment ${isFulfilled ? 'fulfilled' : ''}" 
-                data-order-id="${order.id}" 
-                ${isFulfilled ? 'disabled' : ''}>
-                ${isFulfilled ? 'Fulfilled' : 'Mark as Fulfilled'}
-            </button>
-        `;
-        
-        fragment.appendChild(orderElement);
-    });
-    
-    elements.ordersListEl.innerHTML = '';
-    elements.ordersListEl.appendChild(fragment);
-}
-
-// Render admin management (super admin only)
-function renderAdminManagement() {
-    const adminManagementContent = document.getElementById('admin-admins-content');
-    if (!adminManagementContent) {
-        // Create the content area if it doesn't exist
-        const adminContent = document.querySelector('.admin-panel');
-        const newContent = document.createElement('div');
-        newContent.className = 'admin-content hidden';
-        newContent.id = 'admin-admins-content';
-        adminContent.appendChild(newContent);
     }
     
-    const content = document.getElementById('admin-admins-content');
-    content.innerHTML = `
-        <h3>Manage Admins (${adminSystem.admins.length}/4)</h3>
+    showAdminContent('orders');
+}
+
+window.showAdminContent = function(contentType) {
+    document.querySelectorAll('.admin-content').forEach(el => el.classList.add('hidden'));
+    const targetContent = document.getElementById(`admin-${contentType}-content`);
+    if (targetContent) {
+        targetContent.classList.remove('hidden');
+    }
+    
+    document.querySelectorAll('.admin-tab').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.admin-tab').forEach(tab => {
+        if (tab.dataset.tab === contentType || tab.getAttribute('onclick')?.includes(contentType)) {
+            tab.classList.add('active');
+        }
+    });
+
+    if (contentType === 'manage') {
+        const searchInput = document.getElementById('admin-product-search');
+        renderAdminProductsList(searchInput ? searchInput.value : '');
+    } else if (contentType === 'discounts') {
+        renderDiscountCampaignPanel();
+    } else if (contentType === 'cms') {
+        renderStoreCmsPanel();
+    } else if (contentType === 'admins') {
+        renderAdminManagement();
+    } else if (contentType === 'categories') {
+        renderCategoryManagement();
+    } else if (contentType === 'activity') {
+        renderActivityLog();
+    } else if (contentType === 'orders') {
+        adminSystem.loadOrders();
+    } else if (contentType === 'appointments') {
+        adminSystem.loadAppointments();
+    }
+};
+
+function renderAdminManagement() {
+    let container = document.getElementById('admin-admins-content');
+    if (!container) {
+        const panel = document.querySelector('.admin-panel');
+        container = document.createElement('div');
+        container.className = 'admin-content hidden';
+        container.id = 'admin-admins-content';
+        panel.appendChild(container);
+    }
+
+    container.innerHTML = `
+        <h3 style="margin-bottom: 20px;">Manage Administrators</h3>
         <div class="admin-section">
-            <h4>Add New Admin</h4>
+            <h4>Add New Administrator</h4>
             <form id="add-admin-form">
                 <div class="form-group">
-                    <label>Name</label>
+                    <label>Admin Name</label>
                     <input type="text" id="new-admin-name" required>
                 </div>
                 <div class="form-group">
-                    <label>Email</label>
+                    <label>Admin Email</label>
                     <input type="email" id="new-admin-email" required>
                 </div>
                 <div class="form-group">
                     <label>Password</label>
-                    <input type="password" id="new-admin-password" required>
+                    <input type="password" id="new-admin-password" required minlength="6">
                 </div>
-                <button type="submit" class="btn-primary" ${adminSystem.admins.length >= 4 ? 'disabled' : ''}>
-                    Add Admin
-                </button>
+                <button type="submit" class="btn-primary">Create Admin</button>
             </form>
         </div>
-        <div class="admin-section">
-            <h4>Current Admins</h4>
-            <div id="admins-list"></div>
+        <div class="admin-section" style="margin-top: 25px;">
+            <h4>Current Admins (${adminSystem.admins.length}/4)</h4>
+            <div id="admins-list">
+                ${adminSystem.admins.length === 0 ? '<p>No sub-admins configured yet.</p>' : ''}
+                ${adminSystem.admins.map(a => `
+                    <div class="admin-item" style="display:flex; justify-content:space-between; align-items:center; padding:12px; background:#fff; border:1px solid #eee; border-radius:8px; margin-bottom:8px;">
+                        <div>
+                            <strong>${a.name}</strong> (${a.email})
+                            <div style="font-size:12px; color:${a.active ? '#2d6a4f' : '#d90429'};">${a.active ? '● Active' : '○ Deactivated'}</div>
+                        </div>
+                        <div>
+                            <button class="btn-toggle-admin btn-secondary" data-admin-id="${a.id}" data-active="${a.active}">${a.active ? 'Deactivate' : 'Activate'}</button>
+                            <button class="btn-delete" data-admin-id="${a.id}" style="margin-left:8px;">Remove</button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
         </div>
     `;
-    
-    const adminsList = document.getElementById('admins-list');
-    if (adminSystem.admins.length === 0) {
-        adminsList.innerHTML = '<p>No admins added yet.</p>';
-    } else {
-        adminsList.innerHTML = adminSystem.admins.map(admin => `
-            <div class="admin-item">
-                <div class="admin-info">
-                    <h4>${admin.name}</h4>
-                    <p>Email: ${admin.email}</p>
-                    <p>Status: <span class="admin-status ${admin.active ? 'active' : 'inactive'}">${admin.active ? 'Active' : 'Inactive'}</span></p>
-                    <p>Added: ${new Date(admin.addedAt).toLocaleDateString()}</p>
-                </div>
-                <div class="admin-actions">
-                    <button class="btn-toggle-admin" data-admin-id="${admin.id}" data-active="${admin.active}">
-                        ${admin.active ? 'Deactivate' : 'Activate'}
-                    </button>
-                    <button class="btn-delete" data-admin-id="${admin.id}">Remove</button>
-                </div>
-            </div>
-        `).join('');
-    }
-    
-    // Add form handler
+
     document.getElementById('add-admin-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = document.getElementById('new-admin-name').value;
         const email = document.getElementById('new-admin-email').value;
         const password = document.getElementById('new-admin-password').value;
-        
+
         try {
             await adminSystem.addAdmin(email, name, password);
             showAlert('Admin added successfully!');
@@ -722,379 +782,506 @@ function renderAdminManagement() {
     });
 }
 
-// Render category management (super admin only)
 function renderCategoryManagement() {
-    const categoryManagementContent = document.getElementById('admin-categories-content');
-    if (!categoryManagementContent) {
-        const adminContent = document.querySelector('.admin-panel');
-        const newContent = document.createElement('div');
-        newContent.className = 'admin-content hidden';
-        newContent.id = 'admin-categories-content';
-        adminContent.appendChild(newContent);
+    let container = document.getElementById('admin-categories-content');
+    if (!container) {
+        const panel = document.querySelector('.admin-panel');
+        container = document.createElement('div');
+        container.className = 'admin-content hidden';
+        container.id = 'admin-categories-content';
+        panel.appendChild(container);
     }
-    
-    const content = document.getElementById('admin-categories-content');
-    content.innerHTML = `
-        <h3>Manage Categories</h3>
+
+    container.innerHTML = `
+        <h3 style="margin-bottom: 20px;">Manage Categories</h3>
         <div class="admin-section">
             <h4>Add New Category</h4>
             <form id="add-category-form">
                 <div class="form-group">
                     <label>Category Name</label>
-                    <input type="text" id="new-category-name" required>
+                    <input type="text" id="new-category-name" required placeholder="e.g. Organic Seeds">
                 </div>
                 <div class="form-group">
                     <label>Category Slug (URL)</label>
-                    <input type="text" id="new-category-slug" required placeholder="e.g., herbal-tea">
+                    <input type="text" id="new-category-slug" required placeholder="e.g. organic-seeds">
                 </div>
                 <button type="submit" class="btn-primary">Add Category</button>
             </form>
         </div>
-        <div class="admin-section">
-            <h4>Current Categories</h4>
+        <div class="admin-section" style="margin-top: 25px;">
+            <h4>Active Categories</h4>
             <div id="categories-list">
                 ${adminSystem.categories.map(cat => `
-                    <div class="category-item">
-                        <div class="category-info">
-                            <h4>${cat.name}</h4>
-                            <p>Slug: ${cat.slug}</p>
-                        </div>
-                        <button class="btn-delete" data-category-id="${cat.id}">Delete</button>
+                    <div class="category-item" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#fff; border:1px solid #eee; border-radius:6px; margin-bottom:8px;">
+                        <div><strong>${cat.name}</strong> <span style="color:#888; font-size:13px;">(/category/${cat.slug})</span></div>
+                        <button class="btn-delete" data-category-id="${cat.id || cat.slug}">Delete</button>
                     </div>
                 `).join('')}
             </div>
         </div>
     `;
-    
-    // Auto-generate slug from name
+
     document.getElementById('new-category-name')?.addEventListener('input', (e) => {
-        document.getElementById('new-category-slug').value = slugify(e.target.value);
+        const slugEl = document.getElementById('new-category-slug');
+        if (slugEl) slugEl.value = slugify(e.target.value);
     });
-    
-    // Add form handler
+
     document.getElementById('add-category-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = document.getElementById('new-category-name').value;
         const slug = document.getElementById('new-category-slug').value;
-        
         try {
             await adminSystem.addCategory(name, slug);
             showAlert('Category added successfully!');
             renderCategoryManagement();
-            await initializeStore(true);
-        } catch (error) {
-            showAlert('Failed to add category');
+        } catch (err) {
+            showAlert('Failed to add category.');
         }
     });
 }
 
-// Render activity log
 function renderActivityLog() {
-    const activityLogContent = document.getElementById('admin-activity-content');
-    if (!activityLogContent) {
-        const adminContent = document.querySelector('.admin-panel');
-        const newContent = document.createElement('div');
-        newContent.className = 'admin-content hidden';
-        newContent.id = 'admin-activity-content';
-        adminContent.appendChild(newContent);
+    let container = document.getElementById('admin-activity-content');
+    if (!container) {
+        const panel = document.querySelector('.admin-panel');
+        container = document.createElement('div');
+        container.className = 'admin-content hidden';
+        container.id = 'admin-activity-content';
+        panel.appendChild(container);
     }
-    
-    const content = document.getElementById('admin-activity-content');
-    content.innerHTML = `
-        <h3>Activity Log</h3>
-        <div class="activity-log">
-            ${adminSystem.activityLog.length === 0 ? '<p>No activities yet.</p>' : ''}
-            ${adminSystem.activityLog.map(activity => {
-                let icon = '📝';
-                if (activity.action.includes('ADMIN')) icon = '👤';
-                else if (activity.action.includes('PRODUCT')) icon = '📦';
-                else if (activity.action.includes('ORDER')) icon = '🛍️';
-                else if (activity.action.includes('CATEGORY')) icon = '📂';
-                
-                return `
-                    <div class="activity-item">
-                        <div class="activity-icon">${icon}</div>
-                        <div class="activity-details">
-                            <strong>${activity.action.replace(/_/g, ' ')}</strong>
-                            <p>${activity.details}</p>
-                            <small>By: ${activity.performedBy} | ${new Date(activity.date).toLocaleString()}</small>
-                        </div>
-                    </div>
-                `;
-            }).join('')}
+
+    container.innerHTML = `
+        <h3 style="margin-bottom: 20px;">System Activity Audit Log</h3>
+        <div class="activity-log" style="max-height: 500px; overflow-y: auto;">
+            ${adminSystem.activityLog.length === 0 ? '<p>No activities recorded yet.</p>' : ''}
+            ${adminSystem.activityLog.map(item => `
+                <div class="activity-item" style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>${item.action.replace(/_/g, ' ')}</strong> - <span>${item.details}</span>
+                    <div style="font-size:12px; color:#888;">By: ${item.performedBy} | ${new Date(item.date).toLocaleString()}</div>
+                </div>
+            `).join('')}
         </div>
     `;
 }
 
-window.showAdminContent = function(contentType) {
-    document.querySelectorAll('.admin-content').forEach(el => el.classList.add('hidden'));
-    document.getElementById(`admin-${contentType}-content`)?.classList.remove('hidden');
-    document.querySelectorAll('.admin-tab').forEach(el => el.classList.remove('active'));
-    document.querySelector(`.admin-tab[onclick="showAdminContent('${contentType}')"]`)?.classList.add('active');
+function renderOrders(orders) {
+    const listEl = document.getElementById('orders-list');
+    if (!listEl) return;
 
-    if (contentType === 'manage') {
-        renderAdminProductsList();
+    if (!adminSystem.isAdmin()) {
+        listEl.innerHTML = `
+            <div style="padding: 24px; background: #fff8e1; border: 1.5px solid #ffe082; border-radius: 10px; text-align: center; margin: 20px 0;">
+                <h4 style="color: #b45309; margin-bottom: 8px;">Administrator Session Required</h4>
+                <p style="color: #666; margin-bottom: 16px;">Please log in with your administrator account to view previous customer orders.</p>
+                <button onclick="showPage('login')" class="btn-primary" style="display: inline-block; width: auto; padding: 10px 24px; border-radius: 6px; cursor: pointer;">Log In to Admin Panel</button>
+            </div>
+        `;
+        return;
     }
+
+    if (!orders || orders.length === 0) {
+        listEl.innerHTML = '<p style="padding: 20px 0; color: #888;">No orders received yet.</p>';
+        return;
+    }
+
+    const fragment = createDocumentFragment();
+    orders.forEach(order => {
+        const orderCard = document.createElement('div');
+        orderCard.className = 'order-record';
+        orderCard.style.padding = '16px';
+        orderCard.style.background = '#fff';
+        orderCard.style.border = '1px solid #e0e0e0';
+        orderCard.style.borderRadius = '8px';
+        orderCard.style.marginBottom = '15px';
+
+        const statusClass = order.status || 'pending';
+        const itemsList = (order.items || []).map(i => {
+            const unitPrice = i.salePrice || i.price || 0;
+            const itemQty = i.quantity || 1;
+            return `<li>${i.name} x ${itemQty} (Rs.${(unitPrice * itemQty).toFixed(2)})</li>`;
+        }).join('');
+
+        orderCard.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h4>Order #${order.id}</h4>
+                <span class="appointment-status ${statusClass}" style="text-transform:uppercase; font-size:12px; padding:4px 8px; border-radius:4px; font-weight:bold;">${order.status}</span>
+            </div>
+            <p><strong>Customer:</strong> ${order.customer?.name || 'N/A'} | <strong>Phone:</strong> ${order.customer?.phone || 'N/A'}</p>
+            <p><strong>Address:</strong> ${order.customer?.address || 'N/A'}</p>
+            <p><strong>Payment Method:</strong> ${order.paymentMethod || 'Cash on Delivery'}</p>
+            <p><strong>Items:</strong></p>
+            <ul style="margin-left: 20px; margin-bottom: 10px;">${itemsList || '<li>No items detail available</li>'}</ul>
+            <p><strong>Total:</strong> Rs.${order.total ? order.total.toFixed(2) : '0.00'}</p>
+            <p style="font-size:12px; color:#888;">Placed on: ${new Date(order.date).toLocaleString()}</p>
+            ${order.status !== 'fulfilled' ? `
+                <button class="btn-primary btn-fulfillment" data-order-id="${order.id}" style="width:auto; padding:8px 16px; margin-top:8px;">Mark as Fulfilled</button>
+            ` : '<span style="color:#2d6a4f; font-weight:bold;">Order Completed</span>'}
+        `;
+        fragment.appendChild(orderCard);
+    });
+
+    listEl.innerHTML = '';
+    listEl.appendChild(fragment);
+}
+
+function renderAppointments(appointments) {
+    const listEl = document.getElementById('appointments-list');
+    if (!listEl) return;
+
+    if (!adminSystem.isAdmin()) {
+        listEl.innerHTML = `
+            <div style="padding: 24px; background: #fff8e1; border: 1.5px solid #ffe082; border-radius: 10px; text-align: center; margin: 20px 0;">
+                <h4 style="color: #b45309; margin-bottom: 8px;">Administrator Session Required</h4>
+                <p style="color: #666; margin-bottom: 16px;">Please log in with your administrator account to view consultation bookings.</p>
+                <button onclick="showPage('login')" class="btn-primary" style="display: inline-block; width: auto; padding: 10px 24px; border-radius: 6px; cursor: pointer;">Log In to Admin Panel</button>
+            </div>
+        `;
+        return;
+    }
+
+    if (!appointments || appointments.length === 0) {
+        listEl.innerHTML = '<p style="padding: 20px 0; color: #888;">No appointments booked yet.</p>';
+        return;
+    }
+
+    const fragment = createDocumentFragment();
+    appointments.forEach(apt => {
+        const aptCard = document.createElement('div');
+        aptCard.className = 'appointment-record';
+        aptCard.style.padding = '16px';
+        aptCard.style.background = '#fff';
+        aptCard.style.border = '1px solid #e0e0e0';
+        aptCard.style.borderRadius = '8px';
+        aptCard.style.marginBottom = '15px';
+
+        const status = apt.status || 'pending';
+
+        aptCard.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h4>Appointment: ${apt.name}</h4>
+                <span class="appointment-status ${status}" style="text-transform:uppercase; font-size:12px; padding:4px 8px; border-radius:4px; font-weight:bold;">${status}</span>
+            </div>
+            <p><strong>Date & Time:</strong> ${apt.date} at ${apt.time}</p>
+            <p><strong>Phone:</strong> ${apt.phone} | <strong>Email:</strong> ${apt.email || 'N/A'}</p>
+            ${apt.concern ? `<p><strong>Health Concern:</strong> ${apt.concern}</p>` : ''}
+            <p style="font-size:12px; color:#888;">Booked on: ${new Date(apt.createdAt).toLocaleString()}</p>
+            ${status !== 'completed' ? `
+                <button class="btn-primary btn-fulfillment" data-appointment-id="${apt.id}" data-current-status="${status}" style="width:auto; padding:8px 16px; margin-top:8px;">
+                    ${status === 'pending' ? 'Confirm Appointment' : 'Mark as Completed'}
+                </button>
+            ` : '<span style="color:#2d6a4f; font-weight:bold;">Consultation Completed</span>'}
+        `;
+        fragment.appendChild(aptCard);
+    });
+
+    listEl.innerHTML = '';
+    listEl.appendChild(fragment);
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function renderAdminProductsList(searchQuery) {
+    const adminProductsListEl = document.getElementById('admin-products-list');
+    if (!adminProductsListEl) return;
+
+    const searchInput = document.getElementById('admin-product-search');
+    const query = (typeof searchQuery === 'string' ? searchQuery : (searchInput?.value || '')).trim().toLowerCase();
+
+    const countEl = document.getElementById('admin-products-count');
+    const clearBtn = document.getElementById('admin-product-search-clear');
+    if (clearBtn && searchInput) {
+        clearBtn.style.display = searchInput.value ? 'block' : 'none';
+    }
+
+    if (allProducts.length === 0) {
+        adminProductsListEl.innerHTML = '<p style="padding: 20px; text-align: center; color: #888;">No products found.</p>';
+        if (countEl) countEl.textContent = '0';
+        return;
+    }
+
+    let productsToRender = allProducts.slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (query) {
+        productsToRender = productsToRender.filter(p => {
+            const name = (p.name || '').toLowerCase();
+            const cat = (p.category || '').toLowerCase();
+            const id = (p.id || '').toLowerCase();
+            const desc = (p.description || '').toLowerCase();
+            return name.includes(query) || cat.includes(query) || id.includes(query) || desc.includes(query);
+        });
+    }
+
+    if (countEl) {
+        countEl.textContent = query ? `${productsToRender.length} of ${allProducts.length}` : `${allProducts.length}`;
+    }
+
+    if (productsToRender.length === 0) {
+        adminProductsListEl.innerHTML = `<div style="padding: 30px; text-align: center; color: #888; background: #fafafa; border-radius: 8px; border: 1px dashed #ccc; margin-top: 10px;">
+            <p style="font-size: 16px; margin-bottom: 8px;">No products match "<strong>${escapeHtml(query)}</strong>"</p>
+            <button type="button" onclick="clearAdminProductSearch()" style="padding: 6px 14px; background: #7BC142; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 13px;">Clear Search</button>
+        </div>`;
+        return;
+    }
+
+    const fragment = createDocumentFragment();
+    productsToRender.forEach(product => {
+        const productItem = document.createElement('div');
+        productItem.className = 'admin-product-item';
+        
+        let variantsInfo = '';
+        if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
+            variantsInfo = ` | Sizes: ${product.variants.map(v => `${v.size}: Rs.${v.originalPrice}`).join(', ')}`;
+        }
+
+        const cleanImg = product.image ? (product.image.startsWith('http') || product.image.startsWith('/') ? product.image : `/images/${product.image}`) : '/images/placeholder.webp';
+
+        productItem.innerHTML = `
+            <div class="admin-product-info">
+                <img src="${cleanImg}" alt="${escapeHtml(product.name)}" class="admin-product-thumbnail" onerror="this.onerror=null;this.src='/banners/logo.png';">
+                <div>
+                    <h4>${escapeHtml(product.name)}</h4>
+                    <p>Base Price: Rs.${(product.originalPrice || product.price || 0).toFixed(2)} | Category: ${escapeHtml(product.category)}${variantsInfo}</p>
+                    <p style="font-size:12px; color:#888;">ID: ${escapeHtml(product.id)}</p>
+                </div>
+            </div>
+            <div class="admin-product-actions">
+                <button class="btn-edit" data-product-id="${product.id}">Edit</button>
+                <button class="btn-delete" data-product-id="${product.id}">Delete</button>
+            </div>
+        `;
+        fragment.appendChild(productItem);
+    });
+    
+    adminProductsListEl.innerHTML = '';
+    adminProductsListEl.appendChild(fragment);
+}
+
+window.clearAdminProductSearch = function() {
+    const input = document.getElementById('admin-product-search');
+    if (input) {
+        input.value = '';
+    }
+    const clearBtn = document.getElementById('admin-product-search-clear');
+    if (clearBtn) clearBtn.style.display = 'none';
+    renderAdminProductsList('');
 };
 
-// Enhanced login with admin check
-elements.loginFormEl.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const email = document.getElementById('login-email').value;
-    const password = document.getElementById('login-password').value;
-
-    // Check super admin
-    if (email === SUPER_ADMIN_EMAIL && password === SUPER_ADMIN_PASSWORD) {
-        currentUser = { name: 'Super Admin', email: SUPER_ADMIN_EMAIL, role: 'superadmin' };
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        updateAuthControls();
-        router.navigate('/admin');
-        elements.loginFormEl.reset();
-        return;
-    }
-
-    // Check regular admins
-    const admin = adminSystem.admins.find(a => a.email === email && a.password === password && a.active);
-    if (admin) {
-        currentUser = { name: admin.name, email: admin.email, role: 'admin' };
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        updateAuthControls();
-        router.navigate('/admin');
-        elements.loginFormEl.reset();
-        return;
-    }
-
-    // Check regular users
-    const users = JSON.parse(localStorage.getItem('users')) || [];
-    const user = users.find(u => u.email === email && u.password === password);
-    if (user) {
-        currentUser = user;
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        updateAuthControls();
-        router.navigate('/');
-        elements.loginFormEl.reset();
-    } else {
-        showAlert("Invalid email or password.");
+document.addEventListener('input', function(e) {
+    if (e.target && e.target.id === 'admin-product-search') {
+        renderAdminProductsList(e.target.value);
     }
 });
 
-// Enhanced product form to log activity
-elements.addProductFormEl.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const newProduct = {
-        name: document.getElementById('product-name').value,
-        price: parseFloat(document.getElementById('product-price').value),
-        weight: parseFloat(document.getElementById('product-weight').value),
-        category: document.getElementById('product-category').value,
-        description: document.getElementById('product-description').value,
-        image: `/images/${document.getElementById('product-image-filename').value}`,
-        addedBy: currentUser.email,
-        addedAt: new Date().toISOString()
-    };
+// Edit Modal
+function openEditModal(product) {
+    document.getElementById('edit-product-id').value = product.id;
+    document.getElementById('edit-product-name').value = product.name;
+    document.getElementById('edit-product-price').value = product.originalPrice;
+    document.getElementById('edit-product-weight').value = product.weight || '';
+    document.getElementById('edit-product-category').value = product.category;
+    document.getElementById('edit-product-description').value = product.description;
+    
+    const filename = product.image ? product.image.split('/').pop() : '';
+    document.getElementById('edit-product-image-filename').value = filename;
 
-    try {
-        const docRef = await addDoc(collection(db, "products"), newProduct);
-        await adminSystem.logActivity('PRODUCT_ADDED', `Product "${newProduct.name}" was added`, currentUser.email);
-        showAlert("Product added successfully!");
-        elements.addProductFormEl.reset();
-        await initializeStore(true);
-    } catch (error) {
-        console.error("Error adding product: ", error);
-        showAlert(`Failed to add product. Error: ${error.message}`);
+    // Populate image preview in Edit Modal
+    const editImgPreview = document.getElementById('edit-product-image-preview-img');
+    const editTextPreview = document.getElementById('edit-product-image-preview-text');
+    if (editImgPreview && product.image) {
+        editImgPreview.src = product.image.startsWith('http') || product.image.startsWith('/') ? product.image : `/${product.image}`;
+        editImgPreview.style.display = 'block';
+        if (editTextPreview) editTextPreview.style.display = 'none';
+    } else if (editTextPreview) {
+        editTextPreview.style.display = 'block';
+        if (editImgPreview) editImgPreview.style.display = 'none';
     }
-});
 
-// Enhanced edit product to log activity
-elements.editProductFormEl.addEventListener('submit', async function(e) {
-    e.preventDefault();
-    const productId = document.getElementById('edit-product-id').value;
-    const updatedData = {
-        name: document.getElementById('edit-product-name').value,
-        price: parseFloat(document.getElementById('edit-product-price').value),
-        weight: parseFloat(document.getElementById('edit-product-weight').value),
-        category: document.getElementById('edit-product-category').value,
-        description: document.getElementById('edit-product-description').value,
-        image: `/images/${document.getElementById('edit-product-image-filename').value}`,
-        updatedBy: currentUser.email,
-        updatedAt: new Date().toISOString()
-    };
-
-    try {
-        await updateDoc(doc(db, "products", productId), updatedData);
-        await adminSystem.logActivity('PRODUCT_UPDATED', `Product "${updatedData.name}" was updated`, currentUser.email);
-        showAlert("Product updated successfully!");
-        elements.editProductModalEl.classList.add('hidden');
-        await initializeStore(true);
-    } catch (error) {
-        console.error("Error updating product: ", error);
-        showAlert("Failed to update product.");
+    // Oil 3-Size Variants handling in Edit Modal
+    if (elements.editOilVariantsSection) {
+        if (product.category === 'cold-pressed-oil' || product.category === 'essential-oils') {
+            elements.editOilVariantsSection.classList.remove('hidden');
+            const v = product.variants || [];
+            document.getElementById('edit-variant-size-1').value = v[0]?.size || '30ml';
+            document.getElementById('edit-variant-price-1').value = v[0]?.originalPrice || Math.round(product.originalPrice * 0.65);
+            document.getElementById('edit-variant-size-2').value = v[1]?.size || '60ml';
+            document.getElementById('edit-variant-price-2').value = v[1]?.originalPrice || product.originalPrice;
+            document.getElementById('edit-variant-size-3').value = v[2]?.size || '120ml';
+            document.getElementById('edit-variant-price-3').value = v[2]?.originalPrice || Math.round(product.originalPrice * 1.85);
+        } else {
+            elements.editOilVariantsSection.classList.add('hidden');
+        }
     }
-});
 
-// Enhanced delete product
-window.deleteProduct = async function (productId) {
-    const product = allProducts.find(p => p.id === productId);
-    showConfirm('Are you sure you want to delete this product?', async () => {
-        try {
-            await deleteDoc(doc(db, "products", productId));
-            await adminSystem.logActivity('PRODUCT_DELETED', `Product "${product.name}" was deleted`, currentUser.email);
-            await initializeStore(true);
-            showAlert("Product deleted successfully!");
-        } catch (error) {
-            console.error("Error deleting product: ", error);
-            showAlert("Failed to delete product. Please try again.");
+    elements.editProductModalEl.classList.remove('hidden');
+}
+
+// Toggle Oil Variants input in Add Product form based on category
+if (elements.productCategorySelect) {
+    elements.productCategorySelect.addEventListener('change', (e) => {
+        const cat = e.target.value;
+        if (cat === 'cold-pressed-oil' || cat === 'essential-oils') {
+            elements.oilVariantsSection?.classList.remove('hidden');
+        } else {
+            elements.oilVariantsSection?.classList.add('hidden');
         }
     });
+}
+
+if (elements.editProductCategorySelect) {
+    elements.editProductCategorySelect.addEventListener('change', (e) => {
+        const cat = e.target.value;
+        if (cat === 'cold-pressed-oil' || cat === 'essential-oils') {
+            elements.editOilVariantsSection?.classList.remove('hidden');
+        } else {
+            elements.editOilVariantsSection?.classList.add('hidden');
+        }
+    });
+}
+
+function renderAllGrids() {
+    const grids = [
+        { products: allProducts, id: 'all-products-grid' },
+        ...adminSystem.categories.map(cat => ({
+            products: allProducts.filter(p => p.category === cat.slug),
+            id: `${cat.slug}-grid`
+        }))
+    ];
+
+    grids.forEach(grid => {
+        renderProducts(grid.products, grid.id);
+    });
+}
+
+function setMinimumAppointmentDate() {
+    const today = new Date();
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const minDate = tomorrow.toISOString().split('T')[0];
+    const dateInput = document.getElementById('appointment-date');
+    if (dateInput) dateInput.setAttribute('min', minDate);
+}
+
+// Auth controls display
+function updateAuthControls() {
+    let welcomeMessage = '';
+    const defaultLogin = `<a href="/login" data-route="/login" rel="nofollow">Login</a>`;
+
+    if (currentUser) {
+        welcomeMessage = `<span>Welcome, ${currentUser.name}</span>`;
+        if (adminSystem.isAdmin()) {
+            welcomeMessage += ` <a href="/admin" data-route="/admin" rel="nofollow">Admin Panel</a>`;
+        }
+        welcomeMessage += ` <button type="button" onclick="logout()" style="background:none;border:none;color:green;font-weight:bold;font-size:14px;cursor:pointer;padding:0;">Logout</button>`;
+    } else {
+        welcomeMessage = defaultLogin;
+    }
+
+    if (elements.authControlsDesktopEl) elements.authControlsDesktopEl.innerHTML = welcomeMessage;
+    if (elements.authControlsMobileEl) elements.authControlsMobileEl.innerHTML = welcomeMessage;
+}
+
+window.logout = async function () {
+    try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (e) {}
+    currentUser = null;
+    localStorage.removeItem('currentUser');
+    updateAuthControls();
+    router.navigate('/');
+    showAlert("You have been logged out.");
 };
 
-// Event listeners for admin actions
-document.addEventListener('click', async function (e) {
-    // Existing click handlers...
-    if (e.target.classList.contains('add-to-cart-btn')) {
-        const productId = e.target.dataset.productId;
-        const controls = e.target.closest('.product-info, .product-detail-info');
-        const quantity = parseInt(controls.querySelector('.quantity-input').value);
-        addToCart(productId, quantity);
-    }
-    
-    if (e.target.classList.contains('quantity-btn')) {
-        const input = e.target.parentNode.querySelector('.quantity-input');
-        let value = parseInt(input.value);
-        if (e.target.textContent === '+') value++;
-        else if (value > 1) value--;
-        input.value = value;
-    }
-    
-    if (e.target.classList.contains('remove-from-cart-btn')) {
-        removeFromCart(e.target.dataset.productId);
-    }
-    
-    if (e.target.classList.contains('btn-delete')) {
-        if (e.target.dataset.productId) {
-            deleteProduct(e.target.dataset.productId);
-        } else if (e.target.dataset.adminId) {
-            showConfirm('Are you sure you want to remove this admin?', async () => {
-                try {
-                    await adminSystem.removeAdmin(e.target.dataset.adminId);
-                    showAlert('Admin removed successfully!');
-                    renderAdminManagement();
-                } catch (error) {
-                    showAlert('Failed to remove admin');
-                }
-            });
-        } else if (e.target.dataset.categoryId) {
-            showConfirm('Are you sure you want to delete this category?', async () => {
-                try {
-                    await adminSystem.deleteCategory(e.target.dataset.categoryId);
-                    showAlert('Category deleted successfully!');
-                    renderCategoryManagement();
-                    await initializeStore(true);
-                } catch (error) {
-                    showAlert('Failed to delete category');
-                }
-            });
-        }
-    }
+function showAlert(message) {
+    if (elements.modalMessageEl) elements.modalMessageEl.textContent = message;
+    if (elements.modalEl) elements.modalEl.classList.remove('hidden');
+}
 
-    if (e.target.classList.contains('btn-edit')) {
-        const product = allProducts.find(p => p.id === e.target.dataset.productId);
-        if (product) openEditModal(product);
-    }
+function showConfirm(message, onConfirm) {
+    elements.confirmMessageEl.textContent = message;
+    elements.confirmModalEl.classList.remove('hidden');
 
-    if (e.target.classList.contains('btn-toggle-admin')) {
-        const adminId = e.target.dataset.adminId;
-        const currentActive = e.target.dataset.active === 'true';
-        try {
-            await adminSystem.toggleAdminStatus(adminId, !currentActive);
-            showAlert(`Admin ${!currentActive ? 'activated' : 'deactivated'} successfully!`);
-            renderAdminManagement();
-        } catch (error) {
-            showAlert('Failed to update admin status');
-        }
-    }
+    const newYesBtn = elements.confirmYesBtn.cloneNode(true);
+    elements.confirmYesBtn.parentNode.replaceChild(newYesBtn, elements.confirmYesBtn);
+    elements.confirmYesBtn = newYesBtn;
 
-    if (e.target.classList.contains('remove-herb-btn')) {
-        removeHerbFromFormula(parseInt(e.target.dataset.index));
-    }
-    
-    if (e.target.classList.contains('btn-fulfillment') && !e.target.disabled) {
-        if (e.target.dataset.orderId) {
-            const orderId = e.target.dataset.orderId;
-            try {
-                await updateDoc(doc(db, "orders", orderId), { 
-                    status: "fulfilled",
-                    fulfilledBy: currentUser.email,
-                    fulfilledAt: new Date().toISOString()
-                });
-                await adminSystem.logActivity('ORDER_FULFILLED', `Order ${orderId} marked as fulfilled`, currentUser.email);
-                showAlert(`Order ${orderId} marked as fulfilled.`);
-            } catch (error) {
-                console.error("Error updating order status: ", error);
-                showAlert("Failed to update order status.");
-            }
-        } else if (e.target.dataset.appointmentId) {
-            const appointmentId = e.target.dataset.appointmentId;
-            const currentStatus = e.target.dataset.currentStatus;
-            let newStatus = (currentStatus === 'pending') ? 'confirmed' : 'completed';
-            
-            try {
-                await updateDoc(doc(db, "appointments", appointmentId), { status: newStatus });
-                showAlert(`Appointment ${appointmentId} marked as ${newStatus}.`);
-            } catch (error) {
-                console.error("Error updating appointment status: ", error);
-                showAlert("Failed to update appointment status.");
-            }
-        }
-    }
+    elements.confirmYesBtn.onclick = () => {
+        onConfirm();
+        elements.confirmModalEl.classList.add('hidden');
+    };
+}
 
-    // Order assignment handler
-    if (e.target.classList.contains('assign-order-select')) {
-        const orderId = e.target.dataset.orderId;
-        const adminEmail = e.target.value;
-        if (adminEmail) {
-            try {
-                await adminSystem.assignOrderToAdmin(orderId, adminEmail);
-                showAlert('Order assigned successfully!');
-            } catch (error) {
-                showAlert('Failed to assign order');
-            }
-        }
-    }
-});
-
-// Rest of the existing code (cart, checkout, search, etc.)
-function addToCart(productId, quantity) {
+// --- CART FUNCTIONS ---
+function addToCart(productId, quantity = 1, variantSize = null, variantPrice = null, variantOrigPrice = null) {
     const product = allProducts.find(p => p.id === productId);
     if (!product) return;
-    
-    const existingItem = cart.find(item => item.id === productId);
+
+    let itemKey = productId;
+    let displayName = product.name;
+    let salePrice = product.salePrice;
+    let originalPrice = product.originalPrice;
+
+    if (variantSize) {
+        itemKey = `${productId}_${variantSize}`;
+        displayName = `${product.name} (${variantSize})`;
+        if (variantPrice !== null && !isNaN(variantPrice)) {
+            salePrice = parseFloat(variantPrice);
+        }
+        if (variantOrigPrice !== null && !isNaN(variantOrigPrice)) {
+            originalPrice = parseFloat(variantOrigPrice);
+        }
+    }
+
+    const existingItem = cart.find(item => item.id === itemKey);
     if (existingItem) {
         existingItem.quantity += quantity;
     } else {
-        cart.push({ ...product, quantity: quantity });
+        cart.push({
+            ...product,
+            id: itemKey,
+            originalProductId: product.id,
+            name: displayName,
+            variantSize: variantSize,
+            salePrice: salePrice,
+            originalPrice: originalPrice,
+            quantity: quantity
+        });
     }
+    
+    saveCart();
     updateCartDisplay();
-    showAlert(`${product.name} added to cart!`);
+    showAlert(`${displayName} added to cart!`);
 }
 
 function removeFromCart(productId) {
     cart = cart.filter(item => item.id !== productId);
+    saveCart();
     updateCartDisplay();
+}
+
+function saveCart() {
+    localStorage.setItem('mp_cart', JSON.stringify(cart));
 }
 
 function updateCartDisplay() {
     renderCartPage();
     const total = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
-    elements.cartTotalHeaderEl.textContent = total.toFixed(2);
+    if (elements.cartTotalHeaderEl) elements.cartTotalHeaderEl.textContent = total.toFixed(2);
     const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-    elements.cartItemCountBadgeEl.textContent = totalItems;
+    if (elements.cartItemCountBadgeEl) elements.cartItemCountBadgeEl.textContent = totalItems;
 }
 
 function renderCartPage() {
     if (!elements.cartViewContainerEl) return;
     
     if (cart.length === 0) {
-        elements.cartViewContainerEl.innerHTML = '<p class="cart-empty-message">Your cart is currently empty.</p>';
+        elements.cartViewContainerEl.innerHTML = '<p class="cart-empty-message" style="text-align:center; padding:40px 0; color:#888;">Your cart is currently empty.</p>';
         return;
     }
     
@@ -1103,7 +1290,7 @@ function renderCartPage() {
         <div class="cart-item">
             <div class="cart-item-details">
                 <div class="cart-item-image">
-                    <img src="${item.image}" alt="${item.name}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/60x60/ccc/ffffff?text=N/A';">
+                    <img src="${item.image}" alt="${item.name}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/60x60/ccc/ffffff?text=N/A';">
                 </div>
                 <div class="cart-item-info">
                     <h4>${item.name}</h4>
@@ -1137,11 +1324,11 @@ function renderCheckoutPage() {
     const emailInput = document.getElementById('email');
 
     if (!currentUser) {
-        guestEmailGroup.classList.remove('hidden');
-        emailInput.required = true;
+        guestEmailGroup?.classList.remove('hidden');
+        if (emailInput) emailInput.required = true;
     } else {
-        guestEmailGroup.classList.add('hidden');
-        emailInput.required = false;
+        guestEmailGroup?.classList.add('hidden');
+        if (emailInput) emailInput.required = false;
     }
 
     const summaryContainer = document.getElementById('checkout-summary-container');
@@ -1183,289 +1370,250 @@ function renderCheckoutPage() {
 
 window.showPaymentContent = function (method) {
     document.querySelectorAll('.payment-content').forEach(el => el.classList.add('hidden'));
-    document.getElementById(`${method}-content`).classList.remove('hidden');
+    document.getElementById(`${method}-content`)?.classList.remove('hidden');
     document.querySelectorAll('.payment-tab').forEach(el => el.classList.remove('active'));
-    document.querySelector(`.payment-tab[onclick="showPaymentContent('${method}')"]`).classList.add('active');
+    document.querySelector(`.payment-tab[onclick="showPaymentContent('${method}')"]`)?.classList.add('active');
 };
 
-function updateAuthControls() {
-    let welcomeMessage = '';
-    const defaultLogin = `<a data-route="/login">Login</a>`;
-
-    if (currentUser) {
-        welcomeMessage = `<span>Welcome, ${currentUser.name}</span>`;
-        if (adminSystem.isAdmin()) {
-            welcomeMessage += ` <a data-route="/admin">Admin Panel</a>`;
+// --- GLOBAL EVENT DELEGATION ---
+document.addEventListener('click', async function (e) {
+    // 0. Admin Tab switching
+    const adminTab = e.target.closest('.admin-tab');
+    if (adminTab) {
+        const onclickAttr = adminTab.getAttribute('onclick');
+        const match = onclickAttr ? onclickAttr.match(/showAdminContent\('([^']+)'\)/) : null;
+        const targetType = match ? match[1] : adminTab.dataset.tab;
+        if (targetType) {
+            showAdminContent(targetType);
         }
-        welcomeMessage += ` <a href="#" onclick="logout()">Logout</a>`;
-    } else {
-        welcomeMessage = defaultLogin;
-    }
-
-    if (elements.authControlsDesktopEl) {
-        elements.authControlsDesktopEl.innerHTML = welcomeMessage;
-    }
-    if (elements.authControlsMobileEl) {
-        elements.authControlsMobileEl.innerHTML = welcomeMessage;
-    }
-}
-
-window.logout = function () {
-    currentUser = null;
-    localStorage.removeItem('currentUser');
-    updateAuthControls();
-    router.navigate('/');
-    showAlert("You have been logged out.");
-};
-
-function showAlert(message) {
-    elements.modalMessageEl.textContent = message;
-    elements.modalEl.classList.remove('hidden');
-}
-
-function showConfirm(message, onConfirm) {
-    elements.confirmMessageEl.textContent = message;
-    elements.confirmModalEl.classList.remove('hidden');
-
-    const newYesBtn = elements.confirmYesBtn.cloneNode(true);
-    elements.confirmYesBtn.parentNode.replaceChild(newYesBtn, elements.confirmYesBtn);
-    elements.confirmYesBtn = newYesBtn;
-
-    elements.confirmYesBtn.onclick = () => {
-        onConfirm();
-        elements.confirmModalEl.classList.add('hidden');
-    };
-}
-
-// Additional helper functions
-function openEditModal(product) {
-    document.getElementById('edit-product-id').value = product.id;
-    document.getElementById('edit-product-name').value = product.name;
-    document.getElementById('edit-product-price').value = product.originalPrice;
-    document.getElementById('edit-product-weight').value = product.weight || '';
-    document.getElementById('edit-product-category').value = product.category;
-    document.getElementById('edit-product-description').value = product.description;
-    const filename = product.image.split('/').pop();
-    document.getElementById('edit-product-image-filename').value = filename;
-    
-    elements.editProductModalEl.classList.remove('hidden');
-}
-
-function renderAdminProductsList() {
-    const adminProductsListEl = document.getElementById('admin-products-list');
-    if (!adminProductsListEl) return;
-
-    if (allProducts.length === 0) {
-        adminProductsListEl.innerHTML = '<p>No products found.</p>';
         return;
     }
 
-    const fragment = createDocumentFragment();
-    allProducts.sort((a, b) => a.name.localeCompare(b.name)).forEach(product => {
-        const productItem = document.createElement('div');
-        productItem.className = 'admin-product-item';
-        
-        const addedBy = product.addedBy || 'Unknown';
-        const isNewProduct = product.addedAt && (new Date() - new Date(product.addedAt)) < 24 * 60 * 60 * 1000;
-        
-        productItem.innerHTML = `
-            <div class="admin-product-info">
-                <img src="${product.image}" alt="${product.name}" class="admin-product-thumbnail" onerror="this.onerror=null;this.style.display='none';">
-                <div>
-                    <h4>${product.name} ${isNewProduct ? '<span class="new-badge">NEW</span>' : ''}</h4>
-                    <p>Price: Rs.${product.originalPrice.toFixed(2)} | Category: ${product.category}</p>
-                    <p>Added by: ${addedBy} | ID: ${product.id}</p>
-                </div>
-            </div>
-            <div class="admin-product-actions">
-                <button class="btn-edit" data-product-id='${product.id}'>Edit</button>
-                <button class="btn-delete" data-product-id="${product.id}">Delete</button>
-            </div>
-        `;
-        fragment.appendChild(productItem);
-    });
-    
-    adminProductsListEl.innerHTML = '';
-    adminProductsListEl.appendChild(fragment);
-}
+    // 1. Variant size selector button on product cards or detail page
+    if (e.target.classList.contains('size-option-btn')) {
+        const btn = e.target;
+        const selector = btn.closest('.variant-size-selector');
+        if (selector) {
+            selector.querySelectorAll('.size-option-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
 
-function renderAppointments(appointments) {
-    if (!elements.appointmentsListEl) return;
-    
-    if (appointments.length === 0) {
-        elements.appointmentsListEl.innerHTML = '<p>No appointments booked yet.</p>';
+            const size = btn.dataset.size;
+            const origPrice = parseFloat(btn.dataset.origPrice);
+            const salePrice = parseFloat(btn.dataset.salePrice);
+
+            // Update product card or detail container dataset and visible prices
+            const card = btn.closest('.product-card, .product-detail-container');
+            if (card) {
+                card.dataset.selectedSize = size;
+                card.dataset.selectedSalePrice = salePrice;
+                card.dataset.selectedOrigPrice = origPrice;
+
+                const salePriceEl = card.querySelector('.price-sale');
+                const origPriceEl = card.querySelector('.price-original');
+                if (salePriceEl) salePriceEl.textContent = `Rs.${salePrice.toFixed(2)}`;
+                if (origPriceEl) origPriceEl.textContent = `Rs.${origPrice.toFixed(2)}`;
+            }
+        }
         return;
     }
 
-    appointments.sort((a, b) => {
-        const dateA = new Date(`${a.date}T${a.time}`);
-        const dateB = new Date(`${b.date}T${b.time}`);
-        return dateA - dateB;
-    });
+    // 2. Add to cart button
+    if (e.target.classList.contains('add-to-cart-btn')) {
+        const productId = e.target.dataset.productId;
+        const card = e.target.closest('.product-card, .product-detail-container');
+        const quantityInput = card ? card.querySelector('.quantity-input') : null;
+        const quantity = quantityInput ? parseInt(quantityInput.value) || 1 : 1;
 
-    const fragment = createDocumentFragment();
-    appointments.forEach(appointment => {
-        const appointmentElement = document.createElement('div');
-        appointmentElement.className = 'appointment-record';
-        
-        const appointmentDate = new Date(`${appointment.date}T${appointment.time}`);
-        const formattedDate = appointmentDate.toLocaleDateString('en-US', {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-        });
-        const formattedTime = appointmentDate.toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit'
-        });
+        const selectedSize = card?.dataset.selectedSize || null;
+        const selectedSalePrice = card?.dataset.selectedSalePrice ? parseFloat(card.dataset.selectedSalePrice) : null;
+        const selectedOrigPrice = card?.dataset.selectedOrigPrice ? parseFloat(card.dataset.selectedOrigPrice) : null;
 
-        const status = appointment.status || 'pending';
-
-        appointmentElement.innerHTML = `
-            <h4>Appointment with: ${appointment.name}</h4>
-            <p><strong>Date & Time:</strong> ${formattedDate} at ${formattedTime}</p>
-            <p><strong>Phone:</strong> ${appointment.phone}</p>
-            ${appointment.email ? `<p><strong>Email:</strong> ${appointment.email}</p>` : ''}
-            ${appointment.concern ? `<p><strong>Health Concern:</strong> ${appointment.concern}</p>` : ''}
-            <p><strong>Booking ID:</strong> ${appointment.id}</p>
-            <p><strong>Booked on:</strong> ${new Date(appointment.createdAt).toLocaleDateString()}</p>
-            <p><strong>Status:</strong> <span class="appointment-status ${status}">${status}</span></p>
-            <button 
-                class="btn-fulfillment ${status === 'completed' ? 'fulfilled' : ''}" 
-                data-appointment-id="${appointment.id}" 
-                data-current-status="${status}"
-                ${status === 'completed' ? 'disabled' : ''}>
-                ${status === 'pending' ? 'Mark as Confirmed' : 
-                  status === 'confirmed' ? 'Mark as Completed' : 
-                  'Completed'}
-            </button>
-        `;
-        
-        fragment.appendChild(appointmentElement);
-    });
+        addToCart(productId, quantity, selectedSize, selectedSalePrice, selectedOrigPrice);
+        return;
+    }
     
-    elements.appointmentsListEl.innerHTML = '';
-    elements.appointmentsListEl.appendChild(fragment);
-}
-
-function renderAllGrids() {
-    const grids = [
-        { products: allProducts, id: 'all-products-grid' },
-        ...adminSystem.categories.map(cat => ({
-            products: allProducts.filter(p => p.category === cat.slug),
-            id: `${cat.slug}-grid`
-        }))
-    ];
-
-    if (window.requestIdleCallback) {
-        grids.forEach(grid => {
-            window.requestIdleCallback(() => {
-                renderProducts(grid.products, grid.id);
+    // 3. Quantity controls
+    if (e.target.classList.contains('quantity-btn')) {
+        const input = e.target.parentNode.querySelector('.quantity-input');
+        if (input) {
+            let value = parseInt(input.value) || 1;
+            if (e.target.textContent === '+') value++;
+            else if (value > 1) value--;
+            input.value = value;
+        }
+        return;
+    }
+    
+    // 4. Remove from cart
+    if (e.target.classList.contains('remove-from-cart-btn')) {
+        removeFromCart(e.target.dataset.productId);
+        return;
+    }
+    
+    // 5. Admin delete actions
+    if (e.target.classList.contains('btn-delete')) {
+        if (e.target.dataset.productId) {
+            const prodId = e.target.dataset.productId;
+            showConfirm('Are you sure you want to delete this product?', async () => {
+                try {
+                    const res = await authFetch(`/api/admin/products/${prodId}`, { method: 'DELETE' });
+                    if (res.ok) {
+                        showAlert('Product deleted successfully!');
+                        await initializeStore(true);
+                        showAdminContent('manage');
+                    } else {
+                        showAlert('Failed to delete product.');
+                    }
+                } catch (err) {
+                    showAlert('Failed to delete product.');
+                }
             });
-        });
-    } else {
-        grids.forEach(grid => {
-            setTimeout(() => renderProducts(grid.products, grid.id), 0);
-        });
-    }
-}
-
-function setMinimumAppointmentDate() {
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const minDate = tomorrow.toISOString().split('T')[0];
-    document.getElementById('appointment-date').setAttribute('min', minDate);
-}
-
-// Initialize store
-async function initializeStore(forceRefetch = false) {
-    if (!forceRefetch) {
-        try {
-            const loggedInUser = JSON.parse(localStorage.getItem('currentUser'));
-            if (loggedInUser) currentUser = loggedInUser;
-        } catch (error) {
-            console.error("Could not parse user from local storage:", error);
-            localStorage.removeItem('currentUser');
+        } else if (e.target.dataset.adminId) {
+            showConfirm('Are you sure you want to remove this admin?', async () => {
+                try {
+                    await adminSystem.removeAdmin(e.target.dataset.adminId);
+                    showAlert('Admin removed successfully!');
+                    renderAdminManagement();
+                } catch (error) {
+                    showAlert('Failed to remove admin');
+                }
+            });
+        } else if (e.target.dataset.categoryId) {
+            showConfirm('Are you sure you want to delete this category?', async () => {
+                try {
+                    await adminSystem.deleteCategory(e.target.dataset.categoryId);
+                    showAlert('Category deleted successfully!');
+                    renderCategoryManagement();
+                    await initializeStore(true);
+                } catch (error) {
+                    showAlert('Failed to delete category');
+                }
+            });
         }
-        updateAuthControls();
+        return;
     }
 
-    await adminSystem.initialize();
-
-    try {
-        const productSnapshot = await getDocs(collection(db, "products"));
-        allProducts = productSnapshot.docs.map(doc => {
-            const data = doc.data();
-            const originalPrice = data.price;
-            const salePrice = originalPrice * (1 - DISCOUNT_RATE);
-            const pricePerGram = (data.weight > 0) ? (originalPrice / data.weight) : 0;
-            return { 
-                id: doc.id, 
-                ...data,
-                originalPrice: originalPrice,
-                salePrice: salePrice,
-                pricePerGram: pricePerGram
-            };
-        });
-        
-        renderAllGrids();
-        renderAdminProductsList();
-    } catch (error) {
-        console.error("Error fetching products from Firestore: ", error);
-        showAlert("Could not load products. Please check your connection.");
+    // 6. Admin edit product
+    if (e.target.classList.contains('btn-edit')) {
+        const product = allProducts.find(p => p.id === e.target.dataset.productId);
+        if (product) openEditModal(product);
+        return;
     }
 
-    if (!forceRefetch) {
-        updateCartDisplay();
-        updateNavigationLinks();
-        router.handleRoute();
+    // 7. Toggle admin status
+    if (e.target.classList.contains('btn-toggle-admin')) {
+        const adminId = e.target.dataset.adminId;
+        const currentActive = e.target.dataset.active === 'true';
+        try {
+            await adminSystem.toggleAdminStatus(adminId, !currentActive);
+            showAlert(`Admin ${!currentActive ? 'activated' : 'deactivated'} successfully!`);
+            renderAdminManagement();
+        } catch (error) {
+            showAlert('Failed to update admin status');
+        }
+        return;
     }
-}
 
-// Event listeners
-elements.searchInputEl.addEventListener('input', handleSearch);
-elements.modalCloseBtn.addEventListener('click', () => elements.modalEl.classList.add('hidden'));
-elements.confirmNoBtn.addEventListener('click', () => elements.confirmModalEl.classList.add('hidden'));
-elements.editModalCloseBtn.addEventListener('click', () => elements.editProductModalEl.classList.add('hidden'));
+    // 8. Custom Formula remove herb
+    if (e.target.classList.contains('remove-herb-btn')) {
+        removeHerbFromFormula(parseInt(e.target.dataset.index));
+        return;
+    }
+    
+    // 9. Fulfillment button (Orders & Appointments)
+    if (e.target.classList.contains('btn-fulfillment') && !e.target.disabled) {
+        if (e.target.dataset.orderId) {
+            const orderId = e.target.dataset.orderId;
+            try {
+                const res = await authFetch(`/api/admin/orders/${orderId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: 'fulfilled' })
+                });
+                if (res.ok) {
+                    showAlert(`Order #${orderId} marked as fulfilled.`);
+                    await adminSystem.loadOrders();
+                } else {
+                    showAlert("Failed to update order status.");
+                }
+            } catch (error) {
+                showAlert("Failed to update order status.");
+            }
+        } else if (e.target.dataset.appointmentId) {
+            const appointmentId = e.target.dataset.appointmentId;
+            const currentStatus = e.target.dataset.currentStatus;
+            let newStatus = (currentStatus === 'pending') ? 'confirmed' : 'completed';
+            
+            try {
+                const res = await authFetch(`/api/admin/appointments/${appointmentId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: newStatus })
+                });
+                if (res.ok) {
+                    showAlert(`Appointment #${appointmentId} marked as ${newStatus}.`);
+                    await adminSystem.loadAppointments();
+                } else {
+                    showAlert("Failed to update appointment status.");
+                }
+            } catch (error) {
+                showAlert("Failed to update appointment status.");
+            }
+        }
+        return;
+    }
+});
 
-// Checkout form submission
-elements.checkoutFormEl.addEventListener('submit', async function (e) {
+// --- FORM SUBMISSIONS ---
+
+// Checkout Submission
+elements.checkoutFormEl?.addEventListener('submit', async function (e) {
     e.preventDefault();
+    if (cart.length === 0) {
+        showAlert('Your cart is empty.');
+        return;
+    }
+
     const subtotal = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
     const shipping = subtotal >= 2000 ? 0 : 200;
     const total = subtotal + shipping;
 
     const newOrder = {
-        date: new Date().toISOString(),
         customer: {
             name: document.getElementById('fullName').value,
-            email: currentUser ? currentUser.email : document.getElementById('email').value,
+            email: currentUser ? currentUser.email : document.getElementById('email')?.value || '',
             phone: document.getElementById('phone').value,
             address: document.getElementById('address').value,
         },
         items: cart,
-        paymentMethod: document.querySelector('.payment-tab.active').textContent,
-        total: total,
-        status: 'pending',
-        assignedTo: null
+        paymentMethod: document.querySelector('.payment-tab.active')?.textContent || 'Cash on Delivery',
+        total: total
     };
 
     try {
-        await addDoc(collection(db, "orders"), newOrder);
-        router.navigate('/order-success');
-        cart = [];
-        updateCartDisplay();
-        elements.checkoutFormEl.reset();
+        const res = await fetch('/api/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(newOrder)
+        });
+
+        if (res.ok) {
+            cart = [];
+            saveCart();
+            updateCartDisplay();
+            elements.checkoutFormEl.reset();
+            router.navigate('/order-success');
+        } else {
+            showAlert('There was a problem placing your order. Please try again.');
+        }
     } catch (error) {
-        console.error("Error adding order to Firestore: ", error);
+        console.error("Error creating order:", error);
         showAlert('There was a problem placing your order. Please try again.');
     }
 });
 
-// Appointment form submission
-elements.appointmentFormEl.addEventListener('submit', async function (e) {
+// Appointment Form Submission
+elements.appointmentFormEl?.addEventListener('submit', async function (e) {
     e.preventDefault();
     const formData = {
         name: document.getElementById('appointment-name').value,
@@ -1473,9 +1621,7 @@ elements.appointmentFormEl.addEventListener('submit', async function (e) {
         email: document.getElementById('appointment-email').value,
         date: document.getElementById('appointment-date').value,
         time: document.getElementById('appointment-time').value,
-        concern: document.getElementById('appointment-concern').value,
-        status: 'pending',
-        createdAt: new Date().toISOString()
+        concern: document.getElementById('appointment-concern').value
     };
 
     const appointmentDateTime = new Date(`${formData.date}T${formData.time}`);
@@ -1485,123 +1631,420 @@ elements.appointmentFormEl.addEventListener('submit', async function (e) {
     }
 
     try {
-        const docRef = await addDoc(collection(db, "appointments"), formData);
-        showAlert(`Appointment booked successfully! Your booking reference is: ${docRef.id.substring(0, 8).toUpperCase()}`);
-        elements.appointmentFormEl.reset();
-        setMinimumAppointmentDate();
-        router.navigate('/');
+        const res = await fetch('/api/appointments', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(formData)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showAlert(`Appointment booked successfully! Booking reference: ${data.appointmentId.substring(0, 8).toUpperCase()}`);
+            elements.appointmentFormEl.reset();
+            setMinimumAppointmentDate();
+            router.navigate('/');
+        } else {
+            showAlert("Failed to book appointment. Please try again.");
+        }
     } catch (error) {
-        console.error("Error booking appointment: ", error);
+        console.error("Error booking appointment:", error);
         showAlert("Failed to book appointment. Please try again.");
     }
 });
 
-// Mobile functions
-window.openMobileSearch = function () {
-    elements.mobileSearchOverlay.style.display = 'block';
-    document.body.style.overflow = 'hidden';
-    elements.mobileSearchInputEl.focus();
-};
+// --- DIRECT IMAGE UPLOAD & WEBP CONVERTER ---
+async function processAndUploadImage(fileInputEl, filenameInputEl, previewImgEl, previewTextEl) {
+    const file = fileInputEl?.files?.[0];
+    if (!file) return;
 
-window.closeMobileSearch = function () {
-    elements.mobileSearchOverlay.style.display = 'none';
-    document.body.style.overflow = '';
-    elements.mobileSearchInputEl.value = '';
-    document.getElementById('mobile-search-results-grid').innerHTML = '';
-};
-
-window.openMobileMenu = function () {
-    elements.mobileMenuOverlay.style.display = 'block';
-    document.body.style.overflow = 'hidden';
-    setTimeout(() => {
-        elements.mobileMenuSidebar.classList.add('open');
-    }, 10);
-};
-
-window.closeMobileMenu = function () {
-    elements.mobileMenuSidebar.classList.remove('open');
-    document.body.style.overflow = '';
-    setTimeout(() => {
-        elements.mobileMenuOverlay.style.display = 'none';
-    }, 300);
-};
-
-const handleMobileSearch = debounce(() => {
-    const query = elements.mobileSearchInputEl.value.toLowerCase().trim();
-    const resultsGrid = document.getElementById('mobile-search-results-grid');
-
-    if (query.length === 0) {
-        resultsGrid.innerHTML = '';
+    if (!file.type.startsWith('image/')) {
+        showAlert('Please select a valid image file (PNG, JPG, or WEBP).');
         return;
     }
 
-    const results = allProducts.filter(p =>
-        p.name.toLowerCase().includes(query) ||
-        p.description.toLowerCase().includes(query)
-    );
+    try {
+        if (previewTextEl) {
+            previewTextEl.textContent = 'Optimizing...';
+            previewTextEl.style.display = 'block';
+        }
 
-    renderProducts(results, 'mobile-search-results-grid');
-}, 300);
+        // 1. Read file as Data URL
+        const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
 
-elements.mobileSearchInputEl.addEventListener('input', handleMobileSearch);
+        // 2. Load into offscreen Image
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = dataUrl;
+        });
 
-window.closeAppointmentTooltip = function () {
-    if (elements.appointmentTooltip) {
-        elements.appointmentTooltip.classList.remove('show');
+        // 3. Canvas WebP Conversion & Resizing (Max 1200px)
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        const maxDim = 1200;
+
+        if (width > maxDim || height > maxDim) {
+            if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+            } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+            }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        // Convert directly to WebP (Quality 0.85)
+        const webpBase64 = canvas.toDataURL('image/webp', 0.85);
+
+        // Immediate visual preview
+        if (previewImgEl) {
+            previewImgEl.src = webpBase64;
+            previewImgEl.style.display = 'block';
+        }
+        if (previewTextEl) {
+            previewTextEl.style.display = 'none';
+        }
+
+        // 4. Send WebP payload to backend
+        const cleanName = file.name.replace(/\.[^.]+$/, '');
+        const res = await authFetch('/api/admin/upload-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                imageBase64: webpBase64,
+                filename: cleanName
+            })
+        });
+
+        const data = await res.json();
+        if (res.ok && data.success) {
+            if (filenameInputEl) {
+                filenameInputEl.value = data.filename;
+            }
+            showAlert('Image converted to WebP and uploaded successfully!');
+        } else {
+            showAlert(data.error || 'Failed to upload image to server.');
+        }
+    } catch (err) {
+        console.error('Image upload failed:', err);
+        showAlert('Failed to process image. Please try again.');
+        if (previewTextEl) previewTextEl.textContent = 'Error';
     }
-};
+}
 
-// Slider functions
-window.plusSlides = function (n) {
-    showSlides(desktopSlideIndex += n);
-    resetDesktopSlideInterval();
-};
+// Attach image upload listeners
+document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'product-image-file') {
+        processAndUploadImage(
+            e.target,
+            document.getElementById('product-image-filename'),
+            document.getElementById('product-image-preview-img'),
+            document.getElementById('product-image-preview-text')
+        );
+    } else if (e.target && e.target.id === 'edit-product-image-file') {
+        processAndUploadImage(
+            e.target,
+            document.getElementById('edit-product-image-filename'),
+            document.getElementById('edit-product-image-preview-img'),
+            document.getElementById('edit-product-image-preview-text')
+        );
+    }
+});
 
-window.currentSlideDot = function (n) {
-    showSlides(desktopSlideIndex = n);
-    resetDesktopSlideInterval();
-};
+// Add Product Form Submission
+elements.addProductFormEl?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const name = document.getElementById('product-name').value;
+    const price = parseFloat(document.getElementById('product-price').value) || 0;
+    const weight = parseInt(document.getElementById('product-weight').value) || 0;
+    const category = document.getElementById('product-category').value;
+    const imageFilename = document.getElementById('product-image-filename').value;
+    const description = document.getElementById('product-description').value;
 
-function showSlides(n) {
-    const sliderEl = document.getElementById('desktop-slider');
-    if (!sliderEl) return;
+    let image = (imageFilename || '').trim();
+    if (image) {
+        if (!image.startsWith('http://') && !image.startsWith('https://')) {
+            const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
+            image = `/images/${cleanName}`;
+        }
+    } else {
+        image = '/images/placeholder.webp';
+    }
 
-    const slides = sliderEl.getElementsByClassName("slide");
-    const dots = sliderEl.getElementsByClassName("dot");
-    if (slides.length === 0) return;
+    // Read Oil Variants if applicable
+    let variants = [];
+    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
+        const s1 = document.getElementById('variant-size-1')?.value || '30ml';
+        const p1 = parseFloat(document.getElementById('variant-price-1')?.value) || Math.round(price * 0.65);
+        const s2 = document.getElementById('variant-size-2')?.value || '60ml';
+        const p2 = parseFloat(document.getElementById('variant-price-2')?.value) || price;
+        const s3 = document.getElementById('variant-size-3')?.value || '120ml';
+        const p3 = parseFloat(document.getElementById('variant-price-3')?.value) || Math.round(price * 1.85);
 
-    if (n > slides.length) { desktopSlideIndex = 1 }
-    if (n < 1) { desktopSlideIndex = slides.length }
+        variants = [
+            { size: s1, unit: 'ml', price: p1, originalPrice: p1 },
+            { size: s2, unit: 'ml', price: p2, originalPrice: p2 },
+            { size: s3, unit: 'ml', price: p3, originalPrice: p3 }
+        ];
+    }
 
-    Array.from(slides).forEach(slide => slide.style.display = "none");
-    Array.from(dots).forEach(dot => dot.classList.remove("active-dot"));
+    const newProductData = {
+        name,
+        price,
+        weight,
+        category,
+        image,
+        description,
+        variants
+    };
+
+    try {
+        const res = await authFetch('/api/admin/products', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(newProductData)
+        });
+        if (res.ok) {
+            showAlert('Product added successfully!');
+            elements.addProductFormEl.reset();
+            const addImgPreview = document.getElementById('product-image-preview-img');
+            const addTextPreview = document.getElementById('product-image-preview-text');
+            if (addImgPreview) { addImgPreview.src = ''; addImgPreview.style.display = 'none'; }
+            if (addTextPreview) { addTextPreview.style.display = 'block'; addTextPreview.textContent = 'No Image'; }
+            await initializeStore(true);
+            showAdminContent('manage');
+        } else {
+            showAlert('Failed to add product.');
+        }
+    } catch (err) {
+        showAlert('Failed to add product.');
+    }
+});
+
+// Edit Product Form Submission
+elements.editProductFormEl?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const id = document.getElementById('edit-product-id').value;
+    const name = document.getElementById('edit-product-name').value;
+    const price = parseFloat(document.getElementById('edit-product-price').value) || 0;
+    const weight = parseInt(document.getElementById('edit-product-weight').value) || 0;
+    const category = document.getElementById('edit-product-category').value;
+    const imageFilename = document.getElementById('edit-product-image-filename').value;
+    const description = document.getElementById('edit-product-description').value;
+
+    let image = (imageFilename || '').trim();
+    if (image) {
+        if (!image.startsWith('http://') && !image.startsWith('https://')) {
+            const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
+            image = `/images/${cleanName}`;
+        }
+    } else {
+        image = '/images/placeholder.webp';
+    }
+
+    let variants = [];
+    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
+        const s1 = document.getElementById('edit-variant-size-1')?.value || '30ml';
+        const p1 = parseFloat(document.getElementById('edit-variant-price-1')?.value) || Math.round(price * 0.65);
+        const s2 = document.getElementById('edit-variant-size-2')?.value || '60ml';
+        const p2 = parseFloat(document.getElementById('edit-variant-price-2')?.value) || price;
+        const s3 = document.getElementById('edit-variant-size-3')?.value || '120ml';
+        const p3 = parseFloat(document.getElementById('edit-variant-price-3')?.value) || Math.round(price * 1.85);
+
+        variants = [
+            { size: s1, unit: 'ml', price: p1, originalPrice: p1 },
+            { size: s2, unit: 'ml', price: p2, originalPrice: p2 },
+            { size: s3, unit: 'ml', price: p3, originalPrice: p3 }
+        ];
+    }
+
+    const updatedData = {
+        name,
+        price,
+        weight,
+        category,
+        image,
+        description,
+        variants
+    };
+
+    try {
+        const res = await authFetch(`/api/admin/products/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedData)
+        });
+        if (res.ok) {
+            showAlert('Product updated successfully!');
+            elements.editProductModalEl.classList.add('hidden');
+            await initializeStore(true);
+            showAdminContent('manage');
+        } else {
+            showAlert('Failed to update product.');
+        }
+    } catch (err) {
+        showAlert('Failed to update product.');
+    }
+});
+
+// Bulk Upload CSV
+elements.bulkAddFormEl?.addEventListener('submit', function (e) {
+    e.preventDefault();
+    const file = elements.csvFileInputEl.files[0];
+    if (!file) {
+        showAlert('Please select a CSV file.');
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async function(event) {
+        const csvText = event.target.result;
+        const lines = csvText.trim().split(/\r?\n/);
+        
+        if (lines.length < 2) {
+            elements.bulkUploadStatusEl.textContent = "CSV file is empty or has no data rows.";
+            elements.bulkUploadStatusEl.style.color = 'red';
+            return;
+        }
+
+        const headers = lines[0].split(',').map(h => h.trim());
+        const products = [];
+        
+        for (let i = 1; i < lines.length; i++) {
+            const values = lines[i].split(',');
+            if (values.length !== headers.length) continue;
+            
+            const p = {};
+            for (let j = 0; j < headers.length; j++) {
+                p[headers[j]] = values[j].trim();
+            }
+
+            const category = p.category;
+            const price = parseFloat(p.price) || 0;
+            let variants = [];
+
+            if (category === 'cold-pressed-oil' || category === 'essential-oils') {
+                variants = [
+                    { size: '30ml', unit: 'ml', price: Math.round(price * 0.65), originalPrice: Math.round(price * 0.65) },
+                    { size: '60ml', unit: 'ml', price: price, originalPrice: price },
+                    { size: '120ml', unit: 'ml', price: Math.round(price * 1.85), originalPrice: Math.round(price * 1.85) }
+                ];
+            }
+
+            products.push({
+                name: p.name,
+                price: price,
+                weight: parseInt(p.weight) || 0,
+                category: category,
+                description: p.description || '',
+                image: `/images/${p.image_filename}`,
+                variants
+            });
+        }
+
+        try {
+            const res = await authFetch('/api/admin/products/bulk', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ products })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                elements.bulkUploadStatusEl.textContent = `${data.count} products added successfully!`;
+                elements.bulkUploadStatusEl.style.color = 'green';
+                elements.bulkAddFormEl.reset();
+                await initializeStore(true);
+            } else {
+                elements.bulkUploadStatusEl.textContent = "Failed to add products from CSV.";
+                elements.bulkUploadStatusEl.style.color = 'red';
+            }
+        } catch (err) {
+            elements.bulkUploadStatusEl.textContent = "An error occurred during bulk upload.";
+            elements.bulkUploadStatusEl.style.color = 'red';
+        }
+    };
+    reader.readAsText(file);
+});
+
+// Secure Login Form
+elements.loginFormEl?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const email = document.getElementById('login-email').value;
+    const password = document.getElementById('login-password').value;
+
+    try {
+        const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            currentUser = data.user;
+            localStorage.setItem('currentUser', JSON.stringify(currentUser));
+            if (data.token) localStorage.setItem('admin_token', data.token);
+            updateAuthControls();
+            showAlert(`Welcome, ${currentUser.name}!`);
+            if (currentUser.role === 'admin' || currentUser.role === 'superadmin') {
+                router.navigate('/admin');
+                await adminSystem.loadOrders();
+                await adminSystem.loadAppointments();
+                setTimeout(() => showAdminContent('orders'), 100);
+            } else {
+                router.navigate('/');
+            }
+        } else {
+            showAlert(data.error || "Invalid email or password.");
+        }
+    } catch (err) {
+        showAlert("Login request failed. Please check your connection.");
+    }
+});
+
+// Customer Signup (Local Storage)
+elements.signupFormEl?.addEventListener('submit', function (e) {
+    e.preventDefault();
+    const name = document.getElementById('signup-name').value;
+    const email = document.getElementById('signup-email').value;
+    const password = document.getElementById('signup-password').value;
     
-    slides[desktopSlideIndex - 1].style.display = "block";
-    dots[desktopSlideIndex - 1].classList.add("active-dot");
-}
+    let users = JSON.parse(localStorage.getItem('users')) || [];
+    if (users.some(u => u.email === email)) {
+        showAlert("An account with this email already exists.");
+        return;
+    }
+    
+    const newUser = { name, email, password, role: 'customer' };
+    users.push(newUser);
+    localStorage.setItem('users', JSON.stringify(users));
+    showAlert("Signup successful! Please login.");
+    toggleAuthForms();
+});
 
-function resetDesktopSlideInterval() {
-    clearInterval(desktopSlideInterval);
-    desktopSlideInterval = setInterval(() => plusSlides(1), 5000);
-}
+window.toggleAuthForms = function () {
+    elements.loginFormEl?.classList.toggle('hidden');
+    elements.signupFormEl?.classList.toggle('hidden');
+    elements.loginFormEl?.reset();
+    elements.signupFormEl?.reset();
+};
 
-function rotateMobileSlides() {
-    const sliderEl = document.getElementById('mobile-slider');
-    if (!sliderEl) return;
-    const slides = sliderEl.getElementsByClassName("slide");
-    if (slides.length === 0) return;
-
-    Array.from(slides).forEach(slide => slide.style.display = "none");
-    mobileSlideIndex++;
-    if (mobileSlideIndex > slides.length) { mobileSlideIndex = 1 }
-    slides[mobileSlideIndex - 1].style.display = "block";
-}
-
-// Custom formula functions
+// --- CUSTOM FORMULA BUILDER ---
 function renderFormulaItems() {
+    if (!elements.formulaItemsListEl) return;
     if (customFormula.length === 0) {
         elements.formulaItemsListEl.innerHTML = '<p>Your formula is empty.</p>';
-        elements.formulaTotalEl.classList.add('hidden');
+        elements.formulaTotalEl?.classList.add('hidden');
         return;
     }
 
@@ -1622,9 +2065,9 @@ function renderFormulaItems() {
         totalPrice += item.pricePerGram * item.quantity;
     });
 
-    elements.totalWeightEl.textContent = totalWeight;
-    elements.totalPriceEl.textContent = totalPrice.toFixed(2);
-    elements.formulaTotalEl.classList.remove('hidden');
+    if (elements.totalWeightEl) elements.totalWeightEl.textContent = totalWeight;
+    if (elements.totalPriceEl) elements.totalPriceEl.textContent = totalPrice.toFixed(2);
+    elements.formulaTotalEl?.classList.remove('hidden');
 }
 
 function addHerbToFormula() {
@@ -1690,10 +2133,11 @@ function addFormulaToCart() {
         salePrice: totalPrice,
         originalPrice: totalPrice,
         quantity: 1,
-        image: '/images/collection-5.png'
+        image: '/banners/collection-5.webp'
     };
 
     cart.push(formulaProduct);
+    saveCart();
     updateCartDisplay();
     showAlert('Custom formula added to cart!');
     
@@ -1704,9 +2148,7 @@ function addFormulaToCart() {
 function showHerbSuggestions() {
     const input = elements.herbNameInput.value.toLowerCase();
     elements.herbSuggestionsEl.innerHTML = '';
-    if (input.length === 0) {
-        return;
-    }
+    if (input.length === 0) return;
 
     const suggestions = allProducts.filter(p => p.pricePerGram > 0 && p.name.toLowerCase().startsWith(input));
     
@@ -1722,46 +2164,120 @@ function showHerbSuggestions() {
     });
 }
 
-elements.herbNameInput.addEventListener('input', showHerbSuggestions);
-elements.addHerbBtn.addEventListener('click', addHerbToFormula);
-elements.addFormulaToCartBtn.addEventListener('click', addFormulaToCart);
+elements.herbNameInput?.addEventListener('input', showHerbSuggestions);
+elements.addHerbBtn?.addEventListener('click', addHerbToFormula);
+elements.addFormulaToCartBtn?.addEventListener('click', addFormulaToCart);
 
-// Signup form
-elements.signupFormEl.addEventListener('submit', function (e) {
-    e.preventDefault();
-    const name = document.getElementById('signup-name').value;
-    const email = document.getElementById('signup-email').value;
-    const password = document.getElementById('signup-password').value;
-    
-    let users = JSON.parse(localStorage.getItem('users')) || [];
-    if (users.some(u => u.email === email)) {
-        showAlert("An account with this email already exists.");
-        return;
-    }
-    
-    const newUser = { name, email, password, role: 'customer' };
-    users.push(newUser);
-    localStorage.setItem('users', JSON.stringify(users));
-    showAlert("Signup successful! Please login.");
-    toggleAuthForms();
-});
-
-window.toggleAuthForms = function () {
-    elements.loginFormEl.classList.toggle('hidden');
-    elements.signupFormEl.classList.toggle('hidden');
-    elements.loginFormEl.reset();
-    elements.signupFormEl.reset();
+// --- MOBILE AND SLIDER FUNCTIONS ---
+window.openMobileSearch = function () {
+    if (elements.mobileSearchOverlay) elements.mobileSearchOverlay.style.display = 'block';
+    document.body.style.overflow = 'hidden';
+    elements.mobileSearchInputEl?.focus();
 };
 
-// Scroll handling
+window.closeMobileSearch = function () {
+    if (elements.mobileSearchOverlay) elements.mobileSearchOverlay.style.display = 'none';
+    document.body.style.overflow = '';
+    if (elements.mobileSearchInputEl) elements.mobileSearchInputEl.value = '';
+    const resGrid = document.getElementById('mobile-search-results-grid');
+    if (resGrid) resGrid.innerHTML = '';
+};
+
+window.openMobileMenu = function () {
+    if (elements.mobileMenuOverlay) elements.mobileMenuOverlay.style.display = 'block';
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => {
+        elements.mobileMenuSidebar?.classList.add('open');
+    }, 10);
+};
+
+window.closeMobileMenu = function () {
+    elements.mobileMenuSidebar?.classList.remove('open');
+    document.body.style.overflow = '';
+    setTimeout(() => {
+        if (elements.mobileMenuOverlay) elements.mobileMenuOverlay.style.display = 'none';
+    }, 300);
+};
+
+const handleMobileSearch = debounce(() => {
+    const query = elements.mobileSearchInputEl?.value.toLowerCase().trim() || '';
+    const resultsGrid = document.getElementById('mobile-search-results-grid');
+    if (!resultsGrid) return;
+
+    if (query.length === 0) {
+        resultsGrid.innerHTML = '';
+        return;
+    }
+
+    const results = allProducts.filter(p =>
+        (p.name && p.name.toLowerCase().includes(query)) ||
+        (p.description && p.description.toLowerCase().includes(query))
+    );
+
+    renderProducts(results, 'mobile-search-results-grid');
+}, 300);
+
+elements.mobileSearchInputEl?.addEventListener('input', handleMobileSearch);
+
+window.closeAppointmentTooltip = function () {
+    if (elements.appointmentTooltip) {
+        elements.appointmentTooltip.classList.remove('show');
+    }
+};
+
+window.plusSlides = function (n) {
+    showSlides(desktopSlideIndex += n);
+    resetDesktopSlideInterval();
+};
+
+window.currentSlideDot = function (n) {
+    showSlides(desktopSlideIndex = n);
+    resetDesktopSlideInterval();
+};
+
+function showSlides(n) {
+    const sliderEl = document.getElementById('desktop-slider');
+    if (!sliderEl) return;
+
+    const slides = sliderEl.getElementsByClassName("slide");
+    const dots = sliderEl.getElementsByClassName("dot");
+    if (slides.length === 0) return;
+
+    if (n > slides.length) { desktopSlideIndex = 1 }
+    if (n < 1) { desktopSlideIndex = slides.length }
+
+    Array.from(slides).forEach(slide => slide.style.display = "none");
+    Array.from(dots).forEach(dot => dot.classList.remove("active-dot"));
+    
+    slides[desktopSlideIndex - 1].style.display = "block";
+    if (dots[desktopSlideIndex - 1]) dots[desktopSlideIndex - 1].classList.add("active-dot");
+}
+
+function resetDesktopSlideInterval() {
+    clearInterval(desktopSlideInterval);
+    desktopSlideInterval = setInterval(() => plusSlides(1), 5000);
+}
+
+function rotateMobileSlides() {
+    const sliderEl = document.getElementById('mobile-slider');
+    if (!sliderEl) return;
+    const slides = sliderEl.getElementsByClassName("slide");
+    if (slides.length === 0) return;
+
+    Array.from(slides).forEach(slide => slide.style.display = "none");
+    mobileSlideIndex++;
+    if (mobileSlideIndex > slides.length) { mobileSlideIndex = 1 }
+    slides[mobileSlideIndex - 1].style.display = "block";
+}
+
 function handleScroll() {
     if (window.innerWidth <= 768) {
         requestAnimationFrame(() => {
             const currentScrollY = window.scrollY;
             if (currentScrollY > lastScrollY && currentScrollY > 100) {
-                elements.mainHeader.classList.add('hidden-mobile');
+                elements.mainHeader?.classList.add('hidden-mobile');
             } else {
-                elements.mainHeader.classList.remove('hidden-mobile');
+                elements.mainHeader?.classList.remove('hidden-mobile');
             }
             lastScrollY = currentScrollY;
         });
@@ -1781,108 +2297,511 @@ window.addEventListener('scroll', () => {
 
 window.addEventListener('resize', debounce(() => {
     if (window.innerWidth > 768) {
-        elements.mainHeader.classList.remove('hidden-mobile');
+        elements.mainHeader?.classList.remove('hidden-mobile');
         closeMobileSearch();
         closeMobileMenu();
     }
 }, 250));
 
-// Bulk upload CSV
-elements.bulkAddFormEl?.addEventListener('submit', function (e) {
-    e.preventDefault();
-    const file = elements.csvFileInputEl.files[0];
-    if (!file) {
-        showAlert('Please select a CSV file to upload.');
+// --- STORE CMS & CAMPAIGN DISCOUNTS STATE ---
+let storeSettings = null;
+let cmsEditableSlides = [];
+
+async function convertFileToWebpAndUpload(file, folder = 'banners') {
+    const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => resolve(e.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    let width = img.width;
+    let height = img.height;
+    const maxDim = 1600;
+    if (width > maxDim || height > maxDim) {
+        if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+        } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+        }
+    }
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+    const webpBase64 = canvas.toDataURL('image/webp', 0.85);
+    const cleanName = file.name.replace(/\.[^.]+$/, '');
+    const res = await authFetch('/api/admin/upload-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: webpBase64, filename: cleanName, folder })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Upload failed');
+    return data.url;
+}
+
+function applyStoreSettingsToUI(settings) {
+    if (!settings) return;
+    storeSettings = settings;
+
+    // 1. Top Announcement Bar
+    const barEl = document.getElementById('promo-announcement-bar');
+    if (barEl && settings.announcementBar) {
+        const bar = settings.announcementBar;
+        barEl.style.display = bar.enabled === false ? 'none' : '';
+        if (bar.backgroundImage) {
+            barEl.style.background = `url('${bar.backgroundImage}') center/cover no-repeat`;
+        } else {
+            barEl.style.background = bar.backgroundColor || '#1f7a24';
+        }
+        const marqueeTextEl = barEl.querySelector('.marquee-text');
+        if (marqueeTextEl) {
+            marqueeTextEl.style.color = bar.textColor || '#ffffff';
+            const txt = escapeHtml(bar.text || 'Free Shipping For Orders Above Rs.2000');
+            marqueeTextEl.innerHTML = `<span>${txt}</span><span>${txt}</span><span>${txt}</span><span>${txt}</span>`;
+        }
+    }
+
+    // 2. Hero Slider Banners (Desktop & Mobile)
+    if (Array.isArray(settings.heroSlides) && settings.heroSlides.length > 0) {
+        const desktopSlider = document.getElementById('desktop-slider');
+        const mobileSlider = document.getElementById('mobile-slider');
+        if (desktopSlider) {
+            const slidesHtml = settings.heroSlides.map((s, idx) => `
+                <div class="slide">
+                    <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Banner')}" src="${escapeHtml(s.desktopImage)}" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+                    ${s.ctaText ? `<div class="slide-content"><a class="${escapeHtml(s.ctaClass || 'btn')}" href="${escapeHtml(s.ctaUrl || '/herbs')}" data-route="${escapeHtml(s.ctaUrl || '/herbs')}">${escapeHtml(s.ctaText)}</a></div>` : ''}
+                </div>`).join('');
+            const dotsHtml = settings.heroSlides.map((_, idx) => `<span class="dot" onclick="currentSlideDot(${idx + 1})"></span>`).join('');
+            desktopSlider.innerHTML = `${slidesHtml}<a class="prev" onclick="plusSlides(-1)" aria-label="Previous Slide">&lsaquo;</a><a class="next" onclick="plusSlides(1)" aria-label="Next Slide">&rsaquo;</a><div class="dots-container">${dotsHtml}</div>`;
+            desktopSlideIndex = 1;
+            showSlides(1);
+        }
+        if (mobileSlider) {
+            const mSlidesHtml = settings.heroSlides.map((s, idx) => `
+                <div class="slide" style="${idx === 0 ? 'display: block;' : ''}">
+                    <a href="${escapeHtml(s.ctaUrl || '/')}" data-route="${escapeHtml(s.ctaUrl || '/')}">
+                        <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Mobile Banner')}" src="${escapeHtml(s.mobileImage || s.desktopImage)}" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+                    </a>
+                </div>`).join('');
+            mobileSlider.innerHTML = mSlidesHtml;
+            mobileSlideIndex = 1;
+        }
+    }
+
+    // 3. Store NAP, Shipping & Hakeem Config
+    if (settings.storeConfig) {
+        const sc = settings.storeConfig;
+        const floatBtn = document.querySelector('.floating-appointment-btn');
+        if (floatBtn) floatBtn.style.display = sc.showFloatingAppointmentBtn === false ? 'none' : 'flex';
+        const tooltipH4 = document.querySelector('#appointment-tooltip h4');
+        const tooltipP = document.querySelector('#appointment-tooltip p');
+        if (tooltipH4 && sc.hakeemName) tooltipH4.textContent = sc.hakeemName;
+        if (tooltipP && sc.appointmentTooltipText) tooltipP.textContent = sc.appointmentTooltipText;
+        const codNote = document.querySelector('#cod-content p');
+        if (codNote && sc.shippingNote) codNote.textContent = sc.shippingNote;
+    }
+}
+
+async function loadStoreSettings() {
+    try {
+        const res = await fetch('/api/settings');
+        if (res.ok) {
+            const data = await res.json();
+            applyStoreSettingsToUI(data);
+        }
+    } catch (e) {
+        console.warn('Settings load notice:', e.message);
+    }
+}
+
+function updateDiscountPreviewCalculator() {
+    const base = parseFloat(document.getElementById('campaign-preview-base')?.value) || 0;
+    const markup = parseFloat(document.getElementById('campaign-markup')?.value) || 0;
+    const discount = parseFloat(document.getElementById('campaign-discount')?.value) || 0;
+    const out = document.getElementById('campaign-preview-result');
+    if (!out) return;
+
+    const shownOrig = Math.round(base * (1 + markup / 100) * 100) / 100;
+    const finalSale = Math.round(shownOrig * (1 - discount / 100) * 100) / 100;
+    out.innerHTML = `Real Base Price: <strong>Rs.${base.toFixed(2)}</strong> &rarr; Displayed Original (Strikethrough): <del>Rs.${shownOrig.toFixed(2)}</del> (+${markup}%) &rarr; Final Sale Price: <strong style="color:#1b6b1f; font-size:16px;">Rs.${finalSale.toFixed(2)}</strong> <span style="background:#7BC142;color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;">${discount}% OFF</span>`;
+}
+
+function renderDiscountCampaignPanel() {
+    const camp = storeSettings?.discountCampaign || { active: false, name: 'Standard Store Discount', scope: 'all', markupPercent: 0, discountPercent: 7 };
+    const statusEl = document.getElementById('discount-campaign-status');
+    if (statusEl) {
+        if (camp.active) {
+            statusEl.innerHTML = `<strong>Active Campaign:</strong> ${escapeHtml(camp.name)} | Scope: <strong>${escapeHtml(camp.scope === 'category' ? camp.targetCategory : 'All Products')}</strong> | Increment: <strong>+${camp.markupPercent}%</strong> | Discount: <strong>${camp.discountPercent}% OFF</strong>`;
+            statusEl.style.background = '#f0fdf4';
+            statusEl.style.borderColor = '#7BC142';
+        } else {
+            statusEl.innerHTML = `<strong>Current Mode:</strong> Standard Store Pricing (0% Increment, Default 7% OFF across products).`;
+            statusEl.style.background = '#f9fafb';
+            statusEl.style.borderColor = '#e5e7eb';
+        }
+    }
+
+    const nameEl = document.getElementById('campaign-name');
+    const scopeEl = document.getElementById('campaign-scope');
+    const catGroupEl = document.getElementById('campaign-category-group');
+    const catEl = document.getElementById('campaign-category');
+    const markupEl = document.getElementById('campaign-markup');
+    const discountEl = document.getElementById('campaign-discount');
+
+    if (nameEl) nameEl.value = camp.active ? camp.name : '12.12 Sale';
+    if (scopeEl) scopeEl.value = camp.scope || 'all';
+    if (catEl && camp.targetCategory) catEl.value = camp.targetCategory;
+    if (catGroupEl) catGroupEl.classList.toggle('hidden', (scopeEl?.value || 'all') !== 'category');
+    if (markupEl) markupEl.value = camp.active ? camp.markupPercent : 10;
+    if (discountEl) discountEl.value = camp.active ? camp.discountPercent : 20;
+
+    updateDiscountPreviewCalculator();
+}
+
+function renderHeroSlidesEditorList() {
+    const listEl = document.getElementById('cms-hero-slides-list');
+    if (!listEl) return;
+    if (!Array.isArray(cmsEditableSlides) || cmsEditableSlides.length === 0) {
+        listEl.innerHTML = '<p style="color:#888;">No slides added. Click "+ Add New Slide" to add a banner.</p>';
         return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async function(event) {
-        const csvText = event.target.result;
-        const lines = csvText.trim().split(/\r?\n/);
-        
-        if (lines.length < 2) {
-            elements.bulkUploadStatusEl.textContent = "CSV file is empty or has no data rows.";
-            elements.bulkUploadStatusEl.style.color = 'red';
-            return;
-        }
+    listEl.innerHTML = cmsEditableSlides.map((s, idx) => `
+        <div class="cms-slide-editor-card" data-slide-idx="${idx}" style="border:1px solid #e0e0e0; border-radius:8px; padding:14px; margin-bottom:14px; background:#fafafa;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <strong>Slide #${idx + 1}</strong>
+                <button type="button" class="btn-delete cms-remove-slide-btn" data-slide-idx="${idx}" style="border:none; padding:6px 12px;">Remove</button>
+            </div>
+            <div class="admin-product-form">
+                <div class="form-group">
+                    <label>Desktop Banner Image (.webp)</label>
+                    <input type="file" accept="image/*" class="cms-slide-desktop-file" data-slide-idx="${idx}" style="margin-bottom:6px;" />
+                    <input type="text" class="cms-slide-desktop-url" data-slide-idx="${idx}" value="${escapeHtml(s.desktopImage || '')}" placeholder="/banners/Banner1.webp" />
+                </div>
+                <div class="form-group">
+                    <label>Mobile Banner Image (.webp)</label>
+                    <input type="file" accept="image/*" class="cms-slide-mobile-file" data-slide-idx="${idx}" style="margin-bottom:6px;" />
+                    <input type="text" class="cms-slide-mobile-url" data-slide-idx="${idx}" value="${escapeHtml(s.mobileImage || '')}" placeholder="/banners/MBanner1.webp" />
+                </div>
+                <div class="form-group">
+                    <label>Button Text</label>
+                    <input type="text" class="cms-slide-cta-text" data-slide-idx="${idx}" value="${escapeHtml(s.ctaText || '')}" placeholder="Shop Now" />
+                </div>
+                <div class="form-group">
+                    <label>Target Page URL</label>
+                    <input type="text" class="cms-slide-cta-url" data-slide-idx="${idx}" value="${escapeHtml(s.ctaUrl || '/')}" placeholder="/herbs or /honey" />
+                </div>
+            </div>
+        </div>`).join('');
+}
 
-        const headers = lines[0].split(',').map(h => h.trim());
-        const products = [];
-        
-        for (let i = 1; i < lines.length; i++) {
-            const values = lines[i].split(',');
-            if (values.length !== headers.length) continue;
-            
-            const product = {};
-            for (let j = 0; j < headers.length; j++) {
-                product[headers[j]] = values[j].trim();
-            }
-            products.push(product);
-        }
+function renderStoreCmsPanel() {
+    const s = storeSettings || {};
+    const bar = s.announcementBar || {};
+    const sc = s.storeConfig || {};
 
-        if (products.length === 0) {
-            elements.bulkUploadStatusEl.textContent = "No valid products found in the file.";
-            elements.bulkUploadStatusEl.style.color = 'red';
-            return;
-        }
+    const enabledEl = document.getElementById('cms-bar-enabled');
+    const textEl = document.getElementById('cms-bar-text');
+    const bgEl = document.getElementById('cms-bar-bg');
+    const colorEl = document.getElementById('cms-bar-color');
+    const bgImgEl = document.getElementById('cms-bar-bg-image');
 
-        elements.bulkUploadStatusEl.textContent = `Processing ${products.length} products...`;
-        elements.bulkUploadStatusEl.style.color = 'blue';
+    if (enabledEl) enabledEl.checked = bar.enabled !== false;
+    if (textEl) textEl.value = bar.text || 'Free Shipping For Orders Above Rs.2000';
+    if (bgEl) bgEl.value = bar.backgroundColor || '#1f7a24';
+    if (colorEl) colorEl.value = bar.textColor || '#ffffff';
+    if (bgImgEl) bgImgEl.value = bar.backgroundImage || '';
 
-        try {
-            const batch = writeBatch(db);
-            let productsAdded = 0;
+    cmsEditableSlides = JSON.parse(JSON.stringify(s.heroSlides || []));
+    renderHeroSlidesEditorList();
 
-            products.forEach(p => {
-                const newProductRef = doc(collection(db, "products"));
-                const productData = {
-                    name: p.name,
-                    price: parseFloat(p.price) || 0,
-                    weight: parseInt(p.weight) || 0,
-                    category: p.category,
-                    description: p.description,
-                    image: `/images/${p.image_filename}`,
-                    addedBy: currentUser.email,
-                    addedAt: new Date().toISOString()
-                };
-
-                if (productData.name && productData.price > 0 && productData.category) {
-                    batch.set(newProductRef, productData);
-                    productsAdded++;
-                }
-            });
-
-            await batch.commit();
-            await adminSystem.logActivity('BULK_PRODUCTS_ADDED', `${productsAdded} products added via CSV`, currentUser.email);
-            
-            elements.bulkUploadStatusEl.textContent = `${productsAdded} products added successfully!`;
-            elements.bulkUploadStatusEl.style.color = 'green';
-            elements.bulkAddFormEl.reset();
-            await initializeStore(true);
-
-        } catch (error) {
-            console.error("Error adding products in bulk: ", error);
-            elements.bulkUploadStatusEl.textContent = "An error occurred during the upload.";
-            elements.bulkUploadStatusEl.style.color = 'red';
-            showAlert("Failed to add products from CSV. Check console for details.");
-        }
+    const mapFields = {
+        'cms-store-name': sc.storeName || 'Mubarak Pansar',
+        'cms-store-phone': sc.phone || '+92-345-2233930',
+        'cms-store-address': sc.address || 'Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi 75300, Pakistan',
+        'cms-store-hours': sc.storeHours || 'Mon–Sat, 12:00 PM – 9:00 PM',
+        'cms-consultation-hours': sc.consultationHours || 'Mon–Sat: 6 PM - 9 PM',
+        'cms-hakeem-name': sc.hakeemName || 'Hakeem Syed Asim Ali',
+        'cms-hakeem-title': sc.hakeemTitle || 'Lecturer, Faculty of Eastern Medicine',
+        'cms-tooltip-text': sc.appointmentTooltipText || 'Book a herbal consultation appointment with Hakeem Syed Asim Ali.',
+        'cms-shipping-note': sc.shippingNote || 'You will pay in cash when your order is delivered. Free shipping applies on orders above Rs. 2,000.'
     };
+    for (const [id, val] of Object.entries(mapFields)) {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    }
+}
 
-    reader.readAsText(file);
+// Event wiring for Discount Campaign & CMS forms
+document.addEventListener('change', async function (e) {
+    if (e.target.id === 'campaign-scope') {
+        document.getElementById('campaign-category-group')?.classList.toggle('hidden', e.target.value !== 'category');
+    } else if (e.target.id === 'cms-bar-bg-file' && e.target.files?.[0]) {
+        try {
+            showAlert('Optimizing & uploading announcement banner...');
+            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
+            const bgInput = document.getElementById('cms-bar-bg-image');
+            if (bgInput) bgInput.value = url;
+            showAlert('Announcement banner uploaded as WebP! Click Save Announcement Bar to apply.');
+        } catch (err) {
+            showAlert(err.message || 'Upload failed.');
+        }
+    } else if (e.target.classList.contains('cms-slide-desktop-file') && e.target.files?.[0]) {
+        const idx = parseInt(e.target.dataset.slideIdx);
+        try {
+            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
+            if (cmsEditableSlides[idx]) cmsEditableSlides[idx].desktopImage = url;
+            renderHeroSlidesEditorList();
+            showAlert('Desktop slide uploaded as WebP! Click Save Hero Slider Banners to publish.');
+        } catch (err) {
+            showAlert(err.message || 'Upload failed.');
+        }
+    } else if (e.target.classList.contains('cms-slide-mobile-file') && e.target.files?.[0]) {
+        const idx = parseInt(e.target.dataset.slideIdx);
+        try {
+            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
+            if (cmsEditableSlides[idx]) cmsEditableSlides[idx].mobileImage = url;
+            renderHeroSlidesEditorList();
+            showAlert('Mobile slide uploaded as WebP! Click Save Hero Slider Banners to publish.');
+        } catch (err) {
+            showAlert(err.message || 'Upload failed.');
+        }
+    }
 });
 
-// Initialize on load
+document.addEventListener('input', function (e) {
+    if (['campaign-preview-base', 'campaign-markup', 'campaign-discount'].includes(e.target.id)) {
+        updateDiscountPreviewCalculator();
+    }
+    const idx = e.target.dataset?.slideIdx;
+    if (idx !== undefined && cmsEditableSlides[parseInt(idx)]) {
+        const slide = cmsEditableSlides[parseInt(idx)];
+        if (e.target.classList.contains('cms-slide-desktop-url')) slide.desktopImage = e.target.value;
+        if (e.target.classList.contains('cms-slide-mobile-url')) slide.mobileImage = e.target.value;
+        if (e.target.classList.contains('cms-slide-cta-text')) slide.ctaText = e.target.value;
+        if (e.target.classList.contains('cms-slide-cta-url')) slide.ctaUrl = e.target.value;
+    }
+});
+
+document.addEventListener('click', async function (e) {
+    if (e.target.id === 'reset-discount-btn') {
+        try {
+            const res = await authFetch('/api/admin/discounts/reset', { method: 'POST' });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                if (!storeSettings) storeSettings = {};
+                storeSettings.discountCampaign = data.discountCampaign;
+                await initializeStore(true);
+                renderDiscountCampaignPanel();
+                showAlert('All product prices reset to default (0% markup / 7% OFF)!');
+            }
+        } catch (err) {
+            showAlert('Failed to reset discount campaign.');
+        }
+    } else if (e.target.id === 'cms-bar-clear-bg') {
+        const bgInput = document.getElementById('cms-bar-bg-image');
+        if (bgInput) bgInput.value = '';
+    } else if (e.target.id === 'cms-add-slide-btn') {
+        cmsEditableSlides.push({
+            id: `slide-${Date.now()}`,
+            desktopImage: '/banners/Banner1.webp',
+            mobileImage: '/banners/MBanner1.webp',
+            alt: 'Mubarak Pansar Promotional Banner',
+            ctaText: 'Shop Now',
+            ctaUrl: '/herbs',
+            ctaClass: 'btn'
+        });
+        renderHeroSlidesEditorList();
+    } else if (e.target.classList.contains('cms-remove-slide-btn')) {
+        const idx = parseInt(e.target.dataset.slideIdx);
+        cmsEditableSlides.splice(idx, 1);
+        renderHeroSlidesEditorList();
+    } else if (e.target.id === 'cms-save-slides-btn') {
+        try {
+            const res = await authFetch('/api/admin/settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ heroSlides: cmsEditableSlides })
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                applyStoreSettingsToUI(data.settings);
+                showAlert('Hero slider banners saved and updated!');
+            } else {
+                showAlert('Failed to save hero slides.');
+            }
+        } catch (err) {
+            showAlert('Failed to save hero slides.');
+        }
+    }
+});
+
+document.getElementById('discount-campaign-form')?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const payload = {
+        active: true,
+        name: document.getElementById('campaign-name')?.value || 'Sale',
+        scope: document.getElementById('campaign-scope')?.value || 'all',
+        targetCategory: document.getElementById('campaign-category')?.value || '',
+        markupPercent: parseFloat(document.getElementById('campaign-markup')?.value) || 0,
+        discountPercent: parseFloat(document.getElementById('campaign-discount')?.value) || 0
+    };
+    try {
+        const res = await authFetch('/api/admin/discounts/apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            if (!storeSettings) storeSettings = {};
+            storeSettings.discountCampaign = data.discountCampaign;
+            await initializeStore(true);
+            renderDiscountCampaignPanel();
+            showAlert(`Campaign "${payload.name}" applied! (+${payload.markupPercent}% increment, ${payload.discountPercent}% OFF)`);
+        } else {
+            showAlert(data.error || 'Failed to apply discount campaign.');
+        }
+    } catch (err) {
+        showAlert('Failed to apply discount campaign.');
+    }
+});
+
+document.getElementById('cms-announcement-form')?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const announcementBar = {
+        enabled: document.getElementById('cms-bar-enabled')?.checked !== false,
+        text: document.getElementById('cms-bar-text')?.value || 'Free Shipping For Orders Above Rs.2000',
+        backgroundColor: document.getElementById('cms-bar-bg')?.value || '#1f7a24',
+        textColor: document.getElementById('cms-bar-color')?.value || '#ffffff',
+        backgroundImage: document.getElementById('cms-bar-bg-image')?.value.trim() || ''
+    };
+    try {
+        const res = await authFetch('/api/admin/settings', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ announcementBar })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            applyStoreSettingsToUI(data.settings);
+            showAlert('Top announcement strip saved and published!');
+        } else {
+            showAlert('Failed to save announcement bar.');
+        }
+    } catch (err) {
+        showAlert('Failed to save announcement bar.');
+    }
+});
+
+document.getElementById('cms-store-config-form')?.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const storeConfig = {
+        storeName: document.getElementById('cms-store-name')?.value || 'Mubarak Pansar',
+        phone: document.getElementById('cms-store-phone')?.value || '+92-345-2233930',
+        address: document.getElementById('cms-store-address')?.value || '',
+        storeHours: document.getElementById('cms-store-hours')?.value || '',
+        consultationHours: document.getElementById('cms-consultation-hours')?.value || '',
+        hakeemName: document.getElementById('cms-hakeem-name')?.value || '',
+        hakeemTitle: document.getElementById('cms-hakeem-title')?.value || '',
+        appointmentTooltipText: document.getElementById('cms-tooltip-text')?.value || '',
+        shippingNote: document.getElementById('cms-shipping-note')?.value || ''
+    };
+    try {
+        const res = await authFetch('/api/admin/settings', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ storeConfig })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            applyStoreSettingsToUI(data.settings);
+            showAlert('Store details saved successfully!');
+        } else {
+            showAlert('Failed to save store details.');
+        }
+    } catch (err) {
+        showAlert('Failed to save store details.');
+    }
+});
+
+// --- INITIALIZE STORE ---
+async function initializeStore(forceRefetch = false) {
+    await loadStoreSettings();
+    if (!forceRefetch) {
+        try {
+            // Verify session from server
+            const authRes = await authFetch('/api/auth/me');
+            const authData = await authRes.json();
+            if (authData.authenticated) {
+                currentUser = authData.user;
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                if (authData.token) localStorage.setItem('admin_token', authData.token);
+            } else {
+                const loggedInUser = JSON.parse(localStorage.getItem('currentUser') || 'null');
+                if (loggedInUser && loggedInUser.role === 'customer') {
+                    currentUser = loggedInUser;
+                } else {
+                    currentUser = null;
+                    localStorage.removeItem('currentUser');
+                    localStorage.removeItem('admin_token');
+                }
+            }
+        } catch (error) {
+            console.warn("Auth check fallback:", error);
+        }
+        updateAuthControls();
+    }
+
+    await adminSystem.initialize();
+
+    try {
+        const res = await fetch('/api/products');
+        if (!res.ok) throw new Error('API fetch error');
+        allProducts = await res.json();
+        localStorage.setItem('cached_products', JSON.stringify(allProducts));
+    } catch (error) {
+        console.warn("Serving cached products due to network notice:", error);
+        const cached = localStorage.getItem('cached_products');
+        if (cached) {
+            allProducts = JSON.parse(cached);
+        }
+    }
+
+    renderAllGrids();
+    renderAdminProductsList();
+
+    if (!forceRefetch) {
+        updateCartDisplay();
+        updateNavigationLinks();
+        router.handleRoute();
+    }
+}
+
+// Modal and Close Event Listeners
+elements.searchInputEl?.addEventListener('input', handleSearch);
+elements.modalCloseBtn?.addEventListener('click', () => elements.modalEl?.classList.add('hidden'));
+elements.confirmNoBtn?.addEventListener('click', () => elements.confirmModalEl?.classList.add('hidden'));
+elements.editModalCloseBtn?.addEventListener('click', () => elements.editProductModalEl?.classList.add('hidden'));
+
+// Initialize on DOMContentLoaded
 document.addEventListener('DOMContentLoaded', async () => {
     await initializeStore();
 
-    // Show slider
     showSlides(desktopSlideIndex);
     resetDesktopSlideInterval();
     rotateMobileSlides();
     setInterval(rotateMobileSlides, 5000);
 
-    // Show appointment tooltip
     if (elements.appointmentTooltip) {
         setTimeout(() => {
             elements.appointmentTooltip.classList.add('show');

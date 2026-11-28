@@ -1,0 +1,13 @@
+node_modules/
+.env
+.netlify/
+dist/
+_backup_phase1/
+*.zip
+data/orders.json
+data/appointments.json
+data/activity.json
+data/admins.json
+data/settings.json
+.DS_Store
+Thumbs.db
