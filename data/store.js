@@ -208,6 +208,10 @@ export class DataStore {
 
     // Trigger initial background sync with Firestore if configured (non-serverless)
     this._initPromise = null;
+    this._lastProductsRev = null;
+    this._lastSettingsRev = null;
+    this._lastMetaCheckAt = 0;
+    this._metaCheckPromise = null;
     if (!IS_SERVERLESS) {
       this.syncAllFromFirestore().catch(err => {
         console.warn('Firestore initial sync notice:', err.message);
@@ -215,20 +219,99 @@ export class DataStore {
     }
   }
 
+  async saveStoreMetaToFirestore({ productsChanged = false, settingsChanged = false } = {}) {
+    if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
+    const rev = String(Date.now());
+    const fields = {};
+    const maskParams = [];
+    if (productsChanged) {
+      this._lastProductsRev = rev;
+      fields.productsRev = { stringValue: rev };
+      maskParams.push('updateMask.fieldPaths=productsRev');
+    }
+    if (settingsChanged) {
+      this._lastSettingsRev = rev;
+      fields.settingsRev = { stringValue: rev };
+      fields.settingsJson = { stringValue: JSON.stringify(this.settings) };
+      maskParams.push('updateMask.fieldPaths=settingsRev', 'updateMask.fieldPaths=settingsJson');
+    }
+    if (maskParams.length === 0) return;
+    this._lastMetaCheckAt = Date.now();
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/store_config/meta?${maskParams.join('&')}&key=${FIREBASE_API_KEY}`;
+      await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      });
+    } catch (err) {
+      console.warn('Firestore store_config meta write warning:', err.message);
+    }
+  }
+
+  async syncStoreMetaFromFirestore(isColdBoot = false) {
+    if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/store_config/meta?key=${FIREBASE_API_KEY}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      this._lastMetaCheckAt = Date.now();
+      if (!res.ok) return;
+      const doc = await res.json();
+      const f = doc.fields || {};
+      const remoteSettingsRev = f.settingsRev?.stringValue || null;
+      const remoteProductsRev = f.productsRev?.stringValue || null;
+      const settingsRaw = f.settingsJson?.stringValue || '';
+
+      let needNormalize = false;
+      if (remoteSettingsRev && remoteSettingsRev !== this._lastSettingsRev) {
+        this._lastSettingsRev = remoteSettingsRev;
+        if (settingsRaw) {
+          try {
+            const parsed = JSON.parse(settingsRaw);
+            this.settings = this.mergeSettings(DEFAULT_SETTINGS, parsed);
+            needNormalize = true;
+          } catch { /* ignore */ }
+        }
+      }
+
+      if (!isColdBoot && remoteProductsRev && remoteProductsRev !== this._lastProductsRev) {
+        this._lastProductsRev = remoteProductsRev;
+        await this.syncFromFirestore();
+        needNormalize = false;
+      } else if (isColdBoot && remoteProductsRev) {
+        this._lastProductsRev = remoteProductsRev;
+      }
+
+      if (needNormalize) {
+        this.normalizeAllProducts();
+      }
+    } catch (err) {
+      console.warn('Firestore store_config meta sync notice:', err.message);
+    }
+  }
+
+  async syncFreshIfNeeded() {
+    if (!IS_SERVERLESS) return;
+    if (Date.now() - this._lastMetaCheckAt < 1000) return;
+    if (!this._metaCheckPromise) {
+      this._metaCheckPromise = this.syncStoreMetaFromFirestore(false).finally(() => {
+        this._metaCheckPromise = null;
+      });
+    }
+    return this._metaCheckPromise;
+  }
+
   async ensureInitialized() {
     if (!IS_SERVERLESS) return;
     if (!this._initPromise) {
       this._initPromise = (async () => {
         const blobStore = getDataBlobStore();
-        let blobHadProducts = false;
         if (blobStore) {
           const keys = [
-            ['products_cache.json', v => {
-              if (Array.isArray(v) && v.length) {
-                this.products = v;
-                blobHadProducts = true;
-              }
-            }],
+            ['products_cache.json', v => { if (Array.isArray(v) && v.length) this.products = v; }],
             ['orders.json', v => { if (Array.isArray(v)) this.orders = v; }],
             ['appointments.json', v => { if (Array.isArray(v)) this.appointments = v; }],
             ['admins.json', v => { if (Array.isArray(v)) this.admins = v; }],
@@ -245,7 +328,8 @@ export class DataStore {
           );
         }
         await Promise.allSettled([
-          blobHadProducts ? Promise.resolve() : this.syncFromFirestore(),
+          this.syncStoreMetaFromFirestore(true),
+          this.syncFromFirestore(),
           this.syncOrdersFromFirestore(),
           this.syncAppointmentsFromFirestore()
         ]);
@@ -598,6 +682,7 @@ export class DataStore {
 
     // Persist to Firestore if configured
     trackPendingWrite(this.saveProductToFirestore(newProduct).catch(() => {}));
+    trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
     return newProduct;
   }
 
@@ -628,6 +713,7 @@ export class DataStore {
     this.logActivity('PRODUCT_UPDATED', `Product "${updated.name}" updated`, performedBy);
 
     trackPendingWrite(this.saveProductToFirestore(updated).catch(() => {}));
+    trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
     return updated;
   }
 
@@ -640,6 +726,7 @@ export class DataStore {
     this.logActivity('PRODUCT_DELETED', `Product "${removed.name}" deleted`, performedBy);
 
     trackPendingWrite(this.deleteProductFromFirestore(id).catch(() => {}));
+    trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
     return true;
   }
 
@@ -660,6 +747,7 @@ export class DataStore {
     }
     writeJsonFile('products_cache.json', this.products);
     this.logActivity('BULK_PRODUCTS_ADDED', `${count} products added via bulk upload`, performedBy);
+    trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
     return count;
   }
 
@@ -670,7 +758,7 @@ export class DataStore {
       const fields = {
         name: { stringValue: p.name || '' },
         category: { stringValue: p.category || '' },
-        price: { integerValue: String(Math.round(p.originalPrice || p.price || 0)) },
+        price: { integerValue: String(Math.round(p.basePrice ?? p.price ?? 0)) },
         weight: { integerValue: String(p.weight || 0) },
         description: { stringValue: p.description || '' },
         image: { stringValue: p.image || '' }
@@ -684,7 +772,7 @@ export class DataStore {
                 fields: {
                   size: { stringValue: String(v.size || '') },
                   unit: { stringValue: String(v.unit || 'ml') },
-                  price: { integerValue: String(Math.round(v.originalPrice || v.price || 0)) }
+                  price: { integerValue: String(Math.round(v.basePrice ?? v.originalPrice ?? v.price ?? 0)) }
                 }
               }
             }))
@@ -910,6 +998,7 @@ export class DataStore {
       };
     }
     writeJsonFile('settings.json', this.settings);
+    trackPendingWrite(this.saveStoreMetaToFirestore({ settingsChanged: true }).catch(() => {}));
     this.logActivity('SETTINGS_UPDATED', 'Store banners/settings updated', performedBy);
     return this.settings;
   }
@@ -928,6 +1017,7 @@ export class DataStore {
     writeJsonFile('settings.json', this.settings);
     this.normalizeAllProducts();
     writeJsonFile('products_cache.json', this.products);
+    trackPendingWrite(this.saveStoreMetaToFirestore({ settingsChanged: true }).catch(() => {}));
     const c = this.settings.discountCampaign;
     this.logActivity(
       'DISCOUNT_CAMPAIGN_UPDATED',
@@ -945,6 +1035,7 @@ export class DataStore {
     writeJsonFile('settings.json', this.settings);
     this.normalizeAllProducts();
     writeJsonFile('products_cache.json', this.products);
+    trackPendingWrite(this.saveStoreMetaToFirestore({ settingsChanged: true }).catch(() => {}));
     this.logActivity('DISCOUNT_CAMPAIGN_RESET', 'Reset all products to default 0% markup and 7% discount', performedBy);
     return this.settings.discountCampaign;
   }

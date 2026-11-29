@@ -50,9 +50,17 @@ if (!IS_SERVERLESS) {
   app.use(compression());
 }
 
-// Hydrate Netlify Blobs / Firestore store once per serverless cold start
+// Hydrate store once per cold start and sync across serverless Lambda containers
 app.use(async (req, res, next) => {
-  await store.ensureInitialized();
+  if (!/^\/(images|banners|uploads|styles\.css|script\.js|favicon\.ico|health)/.test(req.path)) {
+    await store.ensureInitialized();
+    if (IS_SERVERLESS) {
+      await store.syncFreshIfNeeded();
+    }
+  }
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  }
   next();
 });
 
@@ -653,6 +661,7 @@ app.get('*', (req, res) => {
   try {
     const { html, isNoindex, statusCode } = renderPageWithMeta(req.path, store);
     res.header('Content-Type', 'text/html; charset=UTF-8');
+    res.header('Cache-Control', 'no-cache, must-revalidate');
     if (isNoindex) {
       res.header('X-Robots-Tag', 'noindex, nofollow');
     }
