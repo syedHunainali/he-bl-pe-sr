@@ -85,6 +85,12 @@ function readJsonFile(filename, defaultValue = []) {
   return defaultValue;
 }
 
+function trackPendingWrite(promise) {
+  pendingBlobWrites.add(promise);
+  promise.finally(() => pendingBlobWrites.delete(promise));
+  return promise;
+}
+
 function writeJsonFile(filename, data) {
   const filePath = path.join(WRITE_DATA_DIR, filename);
   try {
@@ -98,11 +104,11 @@ function writeJsonFile(filename, data) {
 
   const blobStore = getDataBlobStore();
   if (blobStore) {
-    const p = blobStore.setJSON(filename, data).catch(err => {
-      console.warn(`Netlify Blobs write warning (${filename}):`, err.message);
-    });
-    pendingBlobWrites.add(p);
-    p.finally(() => pendingBlobWrites.delete(p));
+    trackPendingWrite(
+      blobStore.setJSON(filename, data).catch(err => {
+        console.warn(`Netlify Blobs write warning (${filename}):`, err.message);
+      })
+    );
   }
 }
 
@@ -212,9 +218,15 @@ export class DataStore {
     if (!this._initPromise) {
       this._initPromise = (async () => {
         const blobStore = getDataBlobStore();
+        let blobHadProducts = false;
         if (blobStore) {
           const keys = [
-            ['products_cache.json', v => { if (Array.isArray(v) && v.length) this.products = v; }],
+            ['products_cache.json', v => {
+              if (Array.isArray(v) && v.length) {
+                this.products = v;
+                blobHadProducts = true;
+              }
+            }],
             ['orders.json', v => { if (Array.isArray(v)) this.orders = v; }],
             ['appointments.json', v => { if (Array.isArray(v)) this.appointments = v; }],
             ['admins.json', v => { if (Array.isArray(v)) this.admins = v; }],
@@ -230,7 +242,11 @@ export class DataStore {
             })
           );
         }
-        await this.syncAllFromFirestore().catch(() => {});
+        await Promise.allSettled([
+          blobHadProducts ? Promise.resolve() : this.syncFromFirestore(),
+          this.syncOrdersFromFirestore(),
+          this.syncAppointmentsFromFirestore()
+        ]);
         this.normalizeAllProducts();
       })();
     }
@@ -295,7 +311,7 @@ export class DataStore {
 
     // Clean image path to eliminate double /images/ or missing slashes
     let cleanImage = (p.image || '').trim();
-    if (cleanImage && !cleanImage.startsWith('http://') && !cleanImage.startsWith('https://')) {
+    if (cleanImage && !cleanImage.startsWith('http://') && !cleanImage.startsWith('https://') && !cleanImage.startsWith('/banners/') && !cleanImage.startsWith('/uploads/')) {
       const cleanName = cleanImage.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
       cleanImage = `/images/${cleanName}`;
     }
@@ -578,8 +594,8 @@ export class DataStore {
     writeJsonFile('products_cache.json', this.products);
     this.logActivity('PRODUCT_ADDED', `Product "${newProduct.name}" added`, performedBy);
 
-    // Background push to Firestore if possible
-    this.saveProductToFirestore(newProduct).catch(() => {});
+    // Persist to Firestore if configured
+    trackPendingWrite(this.saveProductToFirestore(newProduct).catch(() => {}));
     return newProduct;
   }
 
@@ -609,7 +625,7 @@ export class DataStore {
     writeJsonFile('products_cache.json', this.products);
     this.logActivity('PRODUCT_UPDATED', `Product "${updated.name}" updated`, performedBy);
 
-    this.saveProductToFirestore(updated).catch(() => {});
+    trackPendingWrite(this.saveProductToFirestore(updated).catch(() => {}));
     return updated;
   }
 
@@ -621,7 +637,7 @@ export class DataStore {
     writeJsonFile('products_cache.json', this.products);
     this.logActivity('PRODUCT_DELETED', `Product "${removed.name}" deleted`, performedBy);
 
-    this.deleteProductFromFirestore(id).catch(() => {});
+    trackPendingWrite(this.deleteProductFromFirestore(id).catch(() => {}));
     return true;
   }
 

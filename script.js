@@ -1774,7 +1774,7 @@ elements.addProductFormEl?.addEventListener('submit', async function (e) {
 
     let image = (imageFilename || '').trim();
     if (image) {
-        if (!image.startsWith('http://') && !image.startsWith('https://')) {
+        if (!image.startsWith('http://') && !image.startsWith('https://') && !image.startsWith('/banners/') && !image.startsWith('/uploads/')) {
             const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
             image = `/images/${cleanName}`;
         }
@@ -1845,7 +1845,7 @@ elements.editProductFormEl?.addEventListener('submit', async function (e) {
 
     let image = (imageFilename || '').trim();
     if (image) {
-        if (!image.startsWith('http://') && !image.startsWith('https://')) {
+        if (!image.startsWith('http://') && !image.startsWith('https://') && !image.startsWith('/banners/') && !image.startsWith('/uploads/')) {
             const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
             image = `/images/${cleanName}`;
         }

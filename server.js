@@ -457,10 +457,13 @@ app.post('/api/admin/upload-image', authenticateToken, adminWriteLimiter, async 
     const targetSubdir = folder === 'banners' ? 'banners' : 'images';
 
     if (IS_SERVERLESS) {
-      await Promise.all([
+      const [primarySaved] = await Promise.all([
         saveMediaBlob(`${targetSubdir}/${finalFilename}`, buffer, 'image/webp'),
         saveMediaBlob(`uploads/${finalFilename}`, buffer, 'image/webp')
       ]);
+      if (!primarySaved) {
+        return res.status(500).json({ error: 'Failed to persist uploaded image to Netlify Blobs' });
+      }
     } else {
       // Path traversal verification
       const targetDir = path.resolve(__dirname, targetSubdir);
