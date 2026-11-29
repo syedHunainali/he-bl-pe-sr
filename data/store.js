@@ -34,8 +34,9 @@ const pendingBlobWrites = new Set();
 function getDataBlobStore() {
   if (!IS_SERVERLESS && !process.env.NETLIFY_BLOBS_CONTEXT) return null;
   try {
-    return getStore({ name: 'mubarak-pansar-data', consistency: 'strong' });
-  } catch {
+    return getStore('mubarak-pansar-data');
+  } catch (err) {
+    console.warn('Netlify Blobs data store init warning:', err.message);
     return null;
   }
 }
@@ -43,11 +44,11 @@ function getDataBlobStore() {
 export async function saveMediaBlob(key, buffer, contentType = 'image/webp') {
   if (!IS_SERVERLESS && !process.env.NETLIFY_BLOBS_CONTEXT) return false;
   try {
-    const mediaStore = getStore({ name: 'mubarak-pansar-media', consistency: 'strong' });
+    const mediaStore = getStore('mubarak-pansar-media');
     await mediaStore.set(key, buffer, { metadata: { contentType } });
     return true;
   } catch (err) {
-    console.warn('Netlify Blobs media write warning:', err.message);
+    console.warn('Netlify Blobs media write warning:', err.name, err.message);
     return false;
   }
 }
@@ -55,14 +56,15 @@ export async function saveMediaBlob(key, buffer, contentType = 'image/webp') {
 export async function getMediaBlob(key) {
   if (!IS_SERVERLESS && !process.env.NETLIFY_BLOBS_CONTEXT) return null;
   try {
-    const mediaStore = getStore({ name: 'mubarak-pansar-media', consistency: 'strong' });
+    const mediaStore = getStore('mubarak-pansar-media');
     const entry = await mediaStore.getWithMetadata(key, { type: 'arrayBuffer' });
     if (!entry || !entry.data) return null;
     return {
       buffer: Buffer.from(entry.data),
       contentType: entry.metadata?.contentType || 'image/webp'
     };
-  } catch {
+  } catch (err) {
+    console.warn('Netlify Blobs media read warning:', err.name, err.message);
     return null;
   }
 }
