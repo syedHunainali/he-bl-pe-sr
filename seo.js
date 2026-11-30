@@ -105,6 +105,8 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+const SSR_MISSING_IMG_SVG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Crect width='260' height='180' fill='%23eef1ee'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23777' font-family='sans-serif' font-size='14'%3EMubarak Pansar%3C/text%3E%3C/svg%3E";
+
 function renderSsrProductCards(products) {
   if (!Array.isArray(products) || products.length === 0) {
     return '<p style="text-align: center; color: #666; padding: 20px 0;">No products found in this category.</p>';
@@ -129,7 +131,7 @@ function renderSsrProductCards(products) {
       <div class="product-card" data-product-id="${safeId}">
         <div class="product-image">
           <a href="${url}" data-route="${url}">
-            <img src="${imgSrc}" alt="${safeName} – Mubarak Pansar" loading="lazy" decoding="async" />
+            <img src="${imgSrc}" alt="${safeName} – Mubarak Pansar" width="260" height="180" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${SSR_MISSING_IMG_SVG}';" />
           </a>
           ${badgeHtml}
         </div>
@@ -220,10 +222,10 @@ export function renderPageWithMeta(urlPath, store) {
     html = html.replace(/<div class="promo-announcement-bar">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/i, barHtml);
   }
 
-  // 1. Homepage (/) -> Inject SSR products into #all-products-grid
+  // 1. Homepage (/) -> Inject first 24 SSR products into #all-products-grid to keep HTML compact & CWV fast
   if (cleanPath === '/') {
     const allProducts = store.getAllProducts();
-    const ssrHomeGrid = renderSsrProductCards(allProducts);
+    const ssrHomeGrid = renderSsrProductCards(allProducts.slice(0, 24));
     html = html.replace(
       '<div class="product-grid" id="all-products-grid"></div>',
       `<div class="product-grid" id="all-products-grid">${ssrHomeGrid}</div>`

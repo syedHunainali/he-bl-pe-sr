@@ -50,9 +50,10 @@
     }
     </script>
 
-    <link rel="preload" href="/styles.css?v=2.5.0" as="style" />
-    <link rel="preload" href="/banners/logo.png" as="image" />
-    <link rel="stylesheet" href="/styles.css?v=2.5.0" />
+    <link rel="preload" href="/styles.css?v=2.6.0" as="style" />
+    <link rel="preload" href="/banners/Banner1.webp" as="image" media="(min-width: 769px)" fetchpriority="high" />
+    <link rel="preload" href="/banners/MBanner1.webp" as="image" media="(max-width: 768px)" fetchpriority="high" />
+    <link rel="stylesheet" href="/styles.css?v=2.6.0" />
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17457105886"></script>
     <script>
@@ -147,7 +148,7 @@
             <button class="mobile-menu-btn" onclick="openMobileMenu()" aria-label="Open menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg></button>
             <div class="logo">
                 <a href="/" data-route="/">
-                    <img alt="Mubarak Pansar Logo" src="/banners/logo.png" />
+                    <img alt="Mubarak Pansar Logo" src="/banners/logo.png" width="90" height="80" decoding="async" />
                 </a>
             </div>
             <div class="search-wrapper">
@@ -189,20 +190,20 @@
     <main>
         <div class="page" id="home-page">
             <div id="desktop-slider" class="slider-container desktop-banner">
-                <div class="slide">
-                    <img alt="Mubarak Pansar Herbal Shampoo and Remedies Banner" src="/banners/Banner1.webp" fetchpriority="high" decoding="async" />
+                <div class="slide" style="display: block;">
+                    <img alt="Mubarak Pansar Herbal Shampoo and Remedies Banner" src="/banners/Banner1.webp" width="1400" height="500" fetchpriority="high" decoding="async" />
                     <div class="slide-content">
                         <a class="btn" href="/herbs" data-route="/herbs">Shop Now</a>
                     </div>
                 </div>
                 <div class="slide">
-                    <img alt="Mubarak Hair Oil Herbal Formulation Banner" src="/banners/Banner2.webp" loading="lazy" decoding="async" />
+                    <img alt="Mubarak Hair Oil Herbal Formulation Banner" src="/banners/Banner2.webp" width="1400" height="500" loading="lazy" decoding="async" />
                     <div class="slide-content">
                         <a class="btn btn-secondary" href="/cold-pressed-oil" data-route="/cold-pressed-oil">Order Now</a>
                     </div>
                 </div>
                 <div class="slide">
-                    <img alt="Hakeem Syed Asim Ali Herbal Consultation Banner" src="/banners/Banner3.webp" loading="lazy" decoding="async" />
+                    <img alt="Hakeem Syed Asim Ali Herbal Consultation Banner" src="/banners/Banner3.webp" width="1400" height="500" loading="lazy" decoding="async" />
                     <div class="slide-content">
                         <a class="btn" href="/book-appointment" data-route="/book-appointment">Book Your Appointment Now</a>
                     </div>
@@ -218,15 +219,15 @@
 
             <div id="mobile-slider" class="slider-container mobile-banner">
                 <div class="slide" style="display: block;">
-                    <img alt="Mubarak Pansar Herbal Remedies Mobile Banner" src="/banners/MBanner1.webp" fetchpriority="high" decoding="async" />
+                    <img alt="Mubarak Pansar Herbal Remedies Mobile Banner" src="/banners/MBanner1.webp" width="720" height="400" fetchpriority="high" decoding="async" />
                     <div class="slide-content"></div>
                 </div>
                 <div class="slide">
-                    <img alt="Mubarak Pansar Honey and Oils Mobile Banner" src="/banners/MBanner2.webp" loading="lazy" decoding="async" />
+                    <img alt="Mubarak Pansar Honey and Oils Mobile Banner" src="/banners/MBanner2.webp" width="720" height="400" loading="lazy" decoding="async" />
                     <div class="slide-content"></div>
                 </div>
                 <div class="slide">
-                    <img alt="Hakeem Syed Asim Ali Consultation Mobile Banner" src="/banners/MBanner3.webp" loading="lazy" decoding="async" />
+                    <img alt="Hakeem Syed Asim Ali Consultation Mobile Banner" src="/banners/MBanner3.webp" width="720" height="400" loading="lazy" decoding="async" />
                     <div class="slide-content"></div>
                 </div>
             </div>
@@ -239,37 +240,37 @@
                     <div class="collection-grid">
                         <a href="/dry-fruits" data-route="/dry-fruits" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Dry Fruits Collection at Mubarak Pansar" src="/banners/collection-1.webp" loading="lazy" decoding="async" />
+                                <img alt="Dry Fruits Collection at Mubarak Pansar" src="/banners/collection-1.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Dry Fruits</h3>
                         </a>
                         <a href="/herbal-tea" data-route="/herbal-tea" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Herbal Tea Collection at Mubarak Pansar" src="/banners/collection-2.webp" loading="lazy" decoding="async" />
+                                <img alt="Herbal Tea Collection at Mubarak Pansar" src="/banners/collection-2.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Herbal Tea</h3>
                         </a>
                         <a href="/honey" data-route="/honey" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Honey Collection at Mubarak Pansar" src="/banners/collection-3.webp" loading="lazy" decoding="async" />
+                                <img alt="Honey Collection at Mubarak Pansar" src="/banners/collection-3.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Honey</h3>
                         </a>
                         <a href="/seeds" data-route="/seeds" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Seeds Collection at Mubarak Pansar" src="/banners/collection-4.webp" loading="lazy" decoding="async" />
+                                <img alt="Seeds Collection at Mubarak Pansar" src="/banners/collection-4.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Seeds</h3>
                         </a>
                         <a href="/supplements" data-route="/supplements" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Supplements Collection at Mubarak Pansar" src="/banners/collection-5.webp" loading="lazy" decoding="async" />
+                                <img alt="Supplements Collection at Mubarak Pansar" src="/banners/collection-5.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Supplements</h3>
                         </a>
                         <a href="/essential-oils" data-route="/essential-oils" class="collection-item">
                             <div class="collection-image">
-                                <img alt="Essential Oils Collection at Mubarak Pansar" src="/banners/collection-6.webp" loading="lazy" decoding="async" />
+                                <img alt="Essential Oils Collection at Mubarak Pansar" src="/banners/collection-6.webp" width="150" height="150" loading="lazy" decoding="async" />
                             </div>
                             <h3>Essential Oils</h3>
                         </a>
@@ -280,6 +281,7 @@
                 <div class="container">
                     <h2 class="section-title">All Products</h2>
                     <div class="product-grid" id="all-products-grid"></div>
+                    <div id="all-products-load-more-wrap" style="text-align: center; margin-top: 28px;"></div>
                 </div>
             </section>
         </div>
@@ -1042,7 +1044,7 @@
         </div>
     </footer>
     
-    <script type="module" src="/script.js?v=2.6.0"></script>
+    <script type="module" src="/script.js?v=2.7.0"></script>
 </body>
 
 </html>

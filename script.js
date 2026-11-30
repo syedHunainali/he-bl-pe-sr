@@ -439,8 +439,13 @@ window.showPage = function(pageId) {
         }
         window.scrollTo(0, 0);
 
+        if (pageId === 'home') ensureHomeRendered();
+        if (document.getElementById(`${pageId}-grid`)) ensureCategoryRendered(pageId);
         if (pageId === 'checkout') renderCheckoutPage();
-        if (pageId === 'admin') renderAdminPanel();
+        if (pageId === 'admin') {
+            renderAdminProductsList();
+            renderAdminPanel();
+        }
         if (pageId === 'appointment') setMinimumAppointmentDate();
         
         closeMobileSearch();
@@ -456,11 +461,17 @@ window.showProductPage = function(productId) {
 };
 
 // --- RENDER FUNCTIONS ---
-function renderProducts(productsToRender, containerId) {
+const MISSING_IMAGE_DATA_URI = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Crect width='260' height='180' fill='%23eef1ee'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23777' font-family='sans-serif' font-size='14'%3EMubarak Pansar%3C/text%3E%3C/svg%3E";
+const HOME_PAGE_BATCH_SIZE = 24;
+let homeVisibleCount = HOME_PAGE_BATCH_SIZE;
+let homeRenderedCount = 0;
+const renderedCategoryGrids = new Set();
+
+function renderProducts(productsToRender, containerId, append = false) {
     const container = document.getElementById(containerId);
     if (!container) return;
 
-    if (productsToRender.length === 0) {
+    if (productsToRender.length === 0 && !append) {
         container.innerHTML = '<p style="text-align: center; color: #888; padding: 20px 0;">No products found in this category.</p>';
         return;
     }
@@ -511,7 +522,7 @@ function renderProducts(productsToRender, containerId) {
         productCard.innerHTML = `
             <div class="product-image">
                 <a href="/product/${p.category}/${p.id}" data-route="/product/${p.category}/${p.id}">
-                    <img src="${p.image}" alt="${p.name} – Mubarak Pansar" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/300x300/ccc/ffffff?text=Image+Not+Found';">
+                    <img src="${p.image}" alt="${p.name} – Mubarak Pansar" width="260" height="180" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${MISSING_IMAGE_DATA_URI}';">
                 </a>
                 ${badgeHtml}
             </div>
@@ -535,7 +546,7 @@ function renderProducts(productsToRender, containerId) {
         fragment.appendChild(productCard);
     });
     
-    container.innerHTML = '';
+    if (!append) container.innerHTML = '';
     container.appendChild(fragment);
 }
 
@@ -584,7 +595,7 @@ function renderProductDetailPage(product) {
              data-selected-sale-price="${initialSalePrice}" 
              data-selected-orig-price="${initialOrigPrice}">
             <div class="product-detail-image">
-                <img src="${product.image}" alt="${product.name} – Mubarak Pansar" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/400x400/ccc/ffffff?text=Image+Not+Found';">
+                <img src="${product.image}" alt="${product.name} – Mubarak Pansar" width="400" height="400" loading="eager" decoding="async" onerror="this.onerror=null;this.src='${MISSING_IMAGE_DATA_URI}';">
             </div>
             <div class="product-detail-info">
                 <h1>${product.name}${weightDisplay}</h1>
@@ -1145,18 +1156,55 @@ if (elements.editProductCategorySelect) {
     });
 }
 
-function renderAllGrids() {
-    const grids = [
-        { products: allProducts, id: 'all-products-grid' },
-        ...adminSystem.categories.map(cat => ({
-            products: allProducts.filter(p => p.category === cat.slug),
-            id: `${cat.slug}-grid`
-        }))
-    ];
-
-    grids.forEach(grid => {
-        renderProducts(grid.products, grid.id);
+function updateLoadMoreButton() {
+    const wrap = document.getElementById('all-products-load-more-wrap');
+    if (!wrap) return;
+    if (allProducts.length <= homeVisibleCount) {
+        wrap.innerHTML = '';
+        return;
+    }
+    const remaining = allProducts.length - homeVisibleCount;
+    wrap.innerHTML = `<button type="button" id="load-more-products-btn" class="btn-primary" style="width: auto; min-width: 240px; padding: 12px 26px;">Load More Products (${remaining} remaining)</button>`;
+    document.getElementById('load-more-products-btn')?.addEventListener('click', () => {
+        const nextEnd = Math.min(allProducts.length, homeVisibleCount + HOME_PAGE_BATCH_SIZE);
+        const nextSlice = allProducts.slice(homeVisibleCount, nextEnd);
+        homeVisibleCount = nextEnd;
+        homeRenderedCount = nextEnd;
+        renderProducts(nextSlice, 'all-products-grid', true);
+        updateLoadMoreButton();
     });
+}
+
+function ensureHomeRendered(force = false) {
+    if (!allProducts.length) return;
+    if (force || homeRenderedCount === 0) {
+        const batch = allProducts.slice(0, homeVisibleCount);
+        renderProducts(batch, 'all-products-grid', false);
+        homeRenderedCount = batch.length;
+    }
+    updateLoadMoreButton();
+}
+
+function ensureCategoryRendered(categorySlug) {
+    if (!categorySlug || renderedCategoryGrids.has(categorySlug)) return;
+    const catProducts = allProducts.filter(p => p.category === categorySlug);
+    renderProducts(catProducts, `${categorySlug}-grid`, false);
+    renderedCategoryGrids.add(categorySlug);
+}
+
+function renderAllGrids() {
+    renderedCategoryGrids.clear();
+    homeRenderedCount = 0;
+
+    const currentPath = window.location.pathname.replace(/\/$/, '') || '/';
+    const slug = currentPath.replace(/^\//, '');
+    if (currentPath === '/') {
+        ensureHomeRendered(true);
+    } else if (document.getElementById(`${slug}-grid`)) {
+        ensureCategoryRendered(slug);
+    } else {
+        ensureHomeRendered(true);
+    }
 }
 
 function setMinimumAppointmentDate() {
@@ -1290,7 +1338,7 @@ function renderCartPage() {
         <div class="cart-item">
             <div class="cart-item-details">
                 <div class="cart-item-image">
-                    <img src="${item.image}" alt="${item.name}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://placehold.co/60x60/ccc/ffffff?text=N/A';">
+                    <img src="${item.image}" alt="${item.name}" width="60" height="60" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${MISSING_IMAGE_DATA_URI}';">
                 </div>
                 <div class="cart-item-info">
                     <h4>${item.name}</h4>
@@ -2370,14 +2418,27 @@ function applyStoreSettingsToUI(settings) {
         }
     }
 
-    // 2. Hero Slider Banners (Desktop & Mobile)
+    // 2. Hero Slider Banners (Desktop & Mobile) — skip DOM rebuild if identical to SSR HTML
     if (Array.isArray(settings.heroSlides) && settings.heroSlides.length > 0) {
         const desktopSlider = document.getElementById('desktop-slider');
         const mobileSlider = document.getElementById('mobile-slider');
-        if (desktopSlider) {
+        const existingDesktopSrcs = desktopSlider
+            ? Array.from(desktopSlider.querySelectorAll('.slide img')).map(img => img.getAttribute('src') || '')
+            : [];
+        const incomingDesktopSrcs = settings.heroSlides.map(s => s.desktopImage || '');
+        const existingCtas = desktopSlider
+            ? Array.from(desktopSlider.querySelectorAll('.slide-content a')).map(a => `${a.getAttribute('href') || ''}|${a.textContent || ''}`)
+            : [];
+        const incomingCtas = settings.heroSlides.filter(s => s.ctaText).map(s => `${s.ctaUrl || '/herbs'}|${s.ctaText}`);
+        const desktopMatches = existingDesktopSrcs.length === incomingDesktopSrcs.length &&
+            existingDesktopSrcs.every((v, i) => v === incomingDesktopSrcs[i]) &&
+            existingCtas.length === incomingCtas.length &&
+            existingCtas.every((v, i) => v === incomingCtas[i]);
+
+        if (desktopSlider && !desktopMatches) {
             const slidesHtml = settings.heroSlides.map((s, idx) => `
-                <div class="slide">
-                    <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Banner')}" src="${escapeHtml(s.desktopImage)}" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+                <div class="slide" style="${idx === 0 ? 'display: block;' : ''}">
+                    <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Banner')}" src="${escapeHtml(s.desktopImage)}" width="1400" height="500" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
                     ${s.ctaText ? `<div class="slide-content"><a class="${escapeHtml(s.ctaClass || 'btn')}" href="${escapeHtml(s.ctaUrl || '/herbs')}" data-route="${escapeHtml(s.ctaUrl || '/herbs')}">${escapeHtml(s.ctaText)}</a></div>` : ''}
                 </div>`).join('');
             const dotsHtml = settings.heroSlides.map((_, idx) => `<span class="dot" onclick="currentSlideDot(${idx + 1})"></span>`).join('');
@@ -2385,11 +2446,19 @@ function applyStoreSettingsToUI(settings) {
             desktopSlideIndex = 1;
             showSlides(1);
         }
-        if (mobileSlider) {
+
+        const existingMobileSrcs = mobileSlider
+            ? Array.from(mobileSlider.querySelectorAll('.slide img')).map(img => img.getAttribute('src') || '')
+            : [];
+        const incomingMobileSrcs = settings.heroSlides.map(s => s.mobileImage || s.desktopImage || '');
+        const mobileMatches = existingMobileSrcs.length === incomingMobileSrcs.length &&
+            existingMobileSrcs.every((v, i) => v === incomingMobileSrcs[i]);
+
+        if (mobileSlider && !mobileMatches) {
             const mSlidesHtml = settings.heroSlides.map((s, idx) => `
                 <div class="slide" style="${idx === 0 ? 'display: block;' : ''}">
                     <a href="${escapeHtml(s.ctaUrl || '/')}" data-route="${escapeHtml(s.ctaUrl || '/')}">
-                        <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Mobile Banner')}" src="${escapeHtml(s.mobileImage || s.desktopImage)}" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+                        <img alt="${escapeHtml(s.alt || 'Mubarak Pansar Mobile Banner')}" src="${escapeHtml(s.mobileImage || s.desktopImage)}" width="720" height="400" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
                     </a>
                 </div>`).join('');
             mobileSlider.innerHTML = mSlidesHtml;
@@ -2735,40 +2804,38 @@ document.getElementById('cms-store-config-form')?.addEventListener('submit', asy
 });
 
 // --- INITIALIZE STORE ---
-async function initializeStore(forceRefetch = false) {
-    await loadStoreSettings();
-    if (!forceRefetch) {
-        try {
-            // Verify session from server
-            const authRes = await authFetch('/api/auth/me');
-            const authData = await authRes.json();
-            if (authData.authenticated) {
-                currentUser = authData.user;
-                localStorage.setItem('currentUser', JSON.stringify(currentUser));
-                if (authData.token) localStorage.setItem('admin_token', authData.token);
+async function verifyAuthSession() {
+    try {
+        const authRes = await authFetch('/api/auth/me');
+        const authData = await authRes.json();
+        if (authData.authenticated) {
+            currentUser = authData.user;
+            localStorage.setItem('currentUser', JSON.stringify(currentUser));
+            if (authData.token) localStorage.setItem('admin_token', authData.token);
+        } else {
+            const loggedInUser = JSON.parse(localStorage.getItem('currentUser') || 'null');
+            if (loggedInUser && loggedInUser.role === 'customer') {
+                currentUser = loggedInUser;
             } else {
-                const loggedInUser = JSON.parse(localStorage.getItem('currentUser') || 'null');
-                if (loggedInUser && loggedInUser.role === 'customer') {
-                    currentUser = loggedInUser;
-                } else {
-                    currentUser = null;
-                    localStorage.removeItem('currentUser');
-                    localStorage.removeItem('admin_token');
-                }
+                currentUser = null;
+                localStorage.removeItem('currentUser');
+                localStorage.removeItem('admin_token');
             }
-        } catch (error) {
-            console.warn("Auth check fallback:", error);
         }
-        updateAuthControls();
+    } catch (error) {
+        console.warn("Auth check fallback:", error);
     }
+    updateAuthControls();
+}
 
-    await adminSystem.initialize();
-
+async function fetchCatalogProducts() {
     try {
         const res = await fetch('/api/products');
         if (!res.ok) throw new Error('API fetch error');
         allProducts = await res.json();
-        localStorage.setItem('cached_products', JSON.stringify(allProducts));
+        try {
+            localStorage.setItem('cached_products', JSON.stringify(allProducts));
+        } catch { /* ignore storage quota */ }
     } catch (error) {
         console.warn("Serving cached products due to network notice:", error);
         const cached = localStorage.getItem('cached_products');
@@ -2776,9 +2843,19 @@ async function initializeStore(forceRefetch = false) {
             allProducts = JSON.parse(cached);
         }
     }
+}
+
+async function initializeStore(forceRefetch = false) {
+    const tasks = [loadStoreSettings(), adminSystem.initialize(), fetchCatalogProducts()];
+    if (!forceRefetch) {
+        tasks.push(verifyAuthSession());
+    }
+    await Promise.all(tasks);
 
     renderAllGrids();
-    renderAdminProductsList();
+    if (adminSystem.isAdmin()) {
+        renderAdminProductsList();
+    }
 
     if (!forceRefetch) {
         updateCartDisplay();

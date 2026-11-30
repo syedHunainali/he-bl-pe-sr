@@ -436,6 +436,8 @@ body {
 
 .logo img {
     height: 80px;
+    width: auto;
+    display: block;
 }
 
 .search-wrapper {
@@ -758,6 +760,14 @@ body {
     margin: 0 auto;
     position: relative;
     overflow: hidden;
+}
+
+.desktop-banner {
+    min-height: 500px;
+}
+
+.slider-container .slide:first-child {
+    display: block;
 }
 
 .slide {
@@ -1976,6 +1986,7 @@ body {
 
     .logo img {
         height: 60px;
+        width: auto;
     }
 
     .search-wrapper {
@@ -2092,12 +2103,14 @@ body {
     /* Mobile Slider */
     .desktop-banner {
         display: none;
+        min-height: 0;
     }
 
     .mobile-banner {
         display: block;
+        min-height: 250px;
     }
-    
+
     .slide {
         height: 250px;
     }
