@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Admin Panel | Mubarak Pansar</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/styles.css?v=2.6.0" />
+</head>
+<body>
+    <div class="modal-overlay hidden" id="custom-modal">
+        <div class="modal-content">
+            <p id="modal-message"></p>
+            <button class="btn-primary-close modal-close-btn" id="modal-close-btn">Close</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="confirm-modal">
+        <div class="modal-content">
+            <p id="confirm-message"></p>
+            <div class="confirm-buttons">
+                <button class="btn-primary-yes" id="confirm-yes-btn">Yes</button>
+                <button class="btn-primary-no" id="confirm-no-btn">No</button>
+            </div>
+        </div>
+    </div>
+
+    <header class="header" id="main-header">
+        <div class="header-tools">
+            <div class="logo">
+                <a href="/">
+                    <img alt="Mubarak Pansar Logo" src="/banners/logo.png" width="90" height="80" decoding="async" />
+                </a>
+            </div>
+            <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+                <span id="admin-user-label" style="font-weight:600; color:#1b4332;"></span>
+                <a href="/" style="color:#1b4332; font-weight:600; text-decoration:none;">View Storefront</a>
+                <button type="button" id="admin-logout-btn" style="background:#dc2626; color:#fff; border:none; padding:8px 14px; border-radius:6px; font-weight:600; cursor:pointer;">Logout</button>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <div class="page" id="admin-page">
+            <div class="page-header">
+                <div class="container">
+                    <h1>Admin Panel</h1>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container admin-panel">
+                    <div class="admin-tabs">
+                        <div class="admin-tab active" data-tab="orders" onclick="showAdminContent('orders')">Orders</div>
+                        <div class="admin-tab" data-tab="appointments" onclick="showAdminContent('appointments')">Appointments</div>
+                        <div class="admin-tab" data-tab="products" onclick="showAdminContent('products')">Add Product</div>
+                        <div class="admin-tab" data-tab="manage" onclick="showAdminContent('manage')">Manage Products</div>
+                        <div class="admin-tab" data-tab="discounts" onclick="showAdminContent('discounts')">Discounts &amp; Sales</div>
+                        <div class="admin-tab" data-tab="cms" onclick="showAdminContent('cms')">Banners &amp; Store CMS</div>
+                    </div>
+                    <div class="admin-content" id="admin-orders-content">
+                        <h2 style="margin-bottom: 20px;">Received Orders</h2>
+                        <div id="orders-list"></div>
+                    </div>
+                    <div class="admin-content hidden" id="admin-appointments-content">
+                        <h2 style="margin-bottom: 20px;">Appointment Bookings</h2>
+                        <div id="appointments-list"></div>
+                    </div>
+                    <div class="admin-content hidden" id="admin-products-content">
+                        <div class="admin-section">
+                            <h2 style="margin-bottom: 20px;">Add a New Product</h2>
+                            <form id="add-product-form">
+                                <div class="admin-product-form">
+                                    <div class="form-group">
+                                        <label for="product-name">Product Name</label>
+                                        <input id="product-name" required="" type="text" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="product-price">Price (PKR)</label>
+                                        <input id="product-price" required="" type="number" min="1" step="0.01" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="product-weight">Weight (grams)</label>
+                                        <input id="product-weight" type="number" min="0" required />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="product-category">Category</label>
+                                        <select id="product-category" required>
+                                            <option value="dry-fruits">Dry Fruits</option>
+                                            <option value="herbal-tea">Herbal Tea</option>
+                                            <option value="honey">Honey</option>
+                                            <option value="seeds">Seeds</option>
+                                            <option value="supplements">Supplements</option>
+                                            <option value="custom-formula">Custom Formula</option>
+                                            <option value="cold-pressed-oil">Cold Pressed Oil</option>
+                                            <option value="essential-oils">Essential Oils</option>
+                                            <option value="herbs">Herbs</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="grid-column: 1 / -1;">
+                                        <label for="product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
+                                            <span>Product Image (Upload File - Auto WebP)</span>
+                                            <span style="font-size: 11px; font-weight: normal; color: #7BC142;">Auto-optimized to .webp</span>
+                                        </label>
+                                        <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap; background: #fdfdfd; padding: 12px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 4px;">
+                                            <div style="flex: 1; min-width: 220px;">
+                                                <input type="file" id="product-image-file" accept="image/*" style="display: block; margin-bottom: 6px; font-size: 13px; width: 100%;">
+                                                <small style="color: #666; display: block; font-size: 12px;">Choose any image (JPG, PNG, WEBP). It will be saved directly in <code>/images/</code> as optimized <code>.webp</code>.</small>
+                                                <input id="product-image-filename" placeholder="Or enter filename e.g. my-image.webp" required="" type="text" style="margin-top: 8px; width: 100%; font-size: 13px;" />
+                                            </div>
+                                            <div id="product-image-preview-box" style="width: 75px; height: 75px; border-radius: 8px; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; background: #fff; overflow: hidden; flex-shrink: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                                                <span id="product-image-preview-text" style="font-size: 11px; color: #999; text-align: center; padding: 4px;">No Image</span>
+                                                <img id="product-image-preview-img" src="" alt="Preview" style="display: none; width: 100%; height: 100%; object-fit: cover;">
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="form-group" style="grid-column: 1 / -1;">
+                                        <label for="product-description">Description</label>
+                                        <textarea id="product-description" required="" rows="4"></textarea>
+                                    </div>
+                                    <div class="form-group hidden" id="oil-variants-section" style="grid-column: 1 / -1; background: #fdfdfd; padding: 16px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 10px;">
+                                        <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml &amp; Prices)</label>
+                                        <small style="color: #666; display: block; margin-bottom: 12px;">Specify prices for 3 bottle sizes. If left empty, default prices will be calculated automatically.</small>
+                                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;">
+                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                                                <label for="variant-size-1" style="font-size: 13px; font-weight: 600;">Size 1</label>
+                                                <input type="text" id="variant-size-1" value="30ml" style="margin-bottom: 6px; width: 100%;">
+                                                <label for="variant-price-1" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
+                                                <input type="number" id="variant-price-1" placeholder="e.g. 450" min="1" style="width: 100%;">
+                                            </div>
+                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                                                <label for="variant-size-2" style="font-size: 13px; font-weight: 600;">Size 2</label>
+                                                <input type="text" id="variant-size-2" value="60ml" style="margin-bottom: 6px; width: 100%;">
+                                                <label for="variant-price-2" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
+                                                <input type="number" id="variant-price-2" placeholder="e.g. 850" min="1" style="width: 100%;">
+                                            </div>
+                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                                                <label for="variant-size-3" style="font-size: 13px; font-weight: 600;">Size 3</label>
+                                                <input type="text" id="variant-size-3" value="120ml" style="margin-bottom: 6px; width: 100%;">
+                                                <label for="variant-price-3" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
+                                                <input type="number" id="variant-price-3" placeholder="e.g. 1600" min="1" style="width: 100%;">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button class="btn-primary-log2" style="margin-top: 20px; width: auto;" type="submit">Add Product</button>
+                            </form>
+                        </div>
+
+                        <div class="admin-section">
+                            <h3 style="margin-bottom: 20px;">Bulk Add Products via CSV</h3>
+                            <form id="bulk-add-form">
+                                <div class="form-group">
+                                    <label for="csv-file-input">Upload CSV File</label>
+                                    <input type="file" id="csv-file-input" accept=".csv" required>
+                                    <small>CSV format: name,price,weight,category,description,image_filename</small>
+                                </div>
+                                <button class="btn-primary-log" style="width: auto;" type="submit">Upload and Add Products</button>
+                            </form>
+                            <div id="bulk-upload-status" style="margin-top: 15px; font-weight: bold;"></div>
+                        </div>
+                    </div>
+                    <div class="admin-content hidden" id="admin-manage-content">
+                        <div class="admin-manage-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
+                            <h2 style="margin: 0;">Manage Products (<span id="admin-products-count">0</span>)</h2>
+                            <div class="admin-search-wrapper" style="position: relative; width: 100%; max-width: 360px;">
+                                <input type="text" id="admin-product-search" placeholder="Search by name, category, or ID..."
+                                       style="width: 100%; padding: 10px 14px 10px 36px; border: 1.5px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; box-sizing: border-box;" />
+                                <span style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #888; pointer-events: none; display: inline-flex; align-items: center;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
+                                <button type="button" id="admin-product-search-clear" onclick="clearAdminProductSearch()" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; font-size: 18px; color: #999; cursor: pointer; display: none; line-height: 1;">&times;</button>
+                            </div>
+                        </div>
+                        <div id="admin-products-list"></div>
+                    </div>
+                    <div class="admin-content hidden" id="admin-discounts-content">
+                        <div class="admin-section">
+                            <h2 style="margin-bottom: 10px;">Automated Sale &amp; Discount Campaign Manager</h2>
+                            <p style="color:#555; font-size:14px; margin-bottom:16px;">Configure automated sale campaigns (e.g., <strong>12.12 Sale</strong>). Apply a price increment (%) on real base prices and then apply the discount (%) automatically across all products or chosen categories—without permanently overwriting real base prices.</p>
+                            <div id="discount-campaign-status" style="padding:12px 16px; border-radius:8px; background:#f0fdf4; border:1px solid #bbf7d0; margin-bottom:20px; font-size:14px;"></div>
+                            <form id="discount-campaign-form">
+                                <div class="admin-product-form">
+                                    <div class="form-group">
+                                        <label for="campaign-name">Campaign Name</label>
+                                        <input id="campaign-name" type="text" placeholder="e.g. 12.12 Mega Sale" value="12.12 Sale" required />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="campaign-scope">Apply Discount Scope</label>
+                                        <select id="campaign-scope">
+                                            <option value="all">All Products Storewide</option>
+                                            <option value="category">Specific Category Only</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group hidden" id="campaign-category-group">
+                                        <label for="campaign-category">Target Category</label>
+                                        <select id="campaign-category">
+                                            <option value="dry-fruits">Dry Fruits</option>
+                                            <option value="herbal-tea">Herbal Tea</option>
+                                            <option value="honey">Honey</option>
+                                            <option value="seeds">Seeds</option>
+                                            <option value="supplements">Supplements</option>
+                                            <option value="cold-pressed-oil">Cold Pressed Oil</option>
+                                            <option value="essential-oils">Essential Oils</option>
+                                            <option value="herbs">Herbs</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="campaign-markup">Price Increment / Markup % (optional, 0 for real price)</label>
+                                        <input id="campaign-markup" type="number" min="0" max="300" step="0.5" value="0" required />
+                                        <small style="color:#666;">Keep at 0 to discount directly from your real base price.</small>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="campaign-discount">Discount % OFF (shown on badge)</label>
+                                        <input id="campaign-discount" type="number" min="0" max="90" step="0.5" value="10" required />
+                                        <small style="color:#666;">Example: 10 applies a real 10% OFF sale price.</small>
+                                    </div>
+                                </div>
+                                <div style="margin-top:18px; padding:14px; background:#fff; border:1.5px dashed #7BC142; border-radius:8px;">
+                                    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                                        <label for="campaign-preview-base" style="font-weight:600; font-size:13px;">Live Calculator Preview (Real Base Rs.):</label>
+                                        <input id="campaign-preview-base" type="number" value="1000" min="1" style="width:110px; padding:6px 10px; border:1px solid #ccc; border-radius:6px;" />
+                                    </div>
+                                    <div id="campaign-preview-result" style="margin-top:8px; font-size:14px; color:#1b4332;"></div>
+                                </div>
+                                <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:20px;">
+                                    <button type="submit" class="btn-primary-log2" style="margin-top:0;">Apply Sale Campaign</button>
+                                    <button type="button" id="reset-discount-btn" class="btn-delete" style="padding:12px 20px; border:none; border-radius:8px; font-size:15px; font-weight:bold;">Reset to Regular Pricing (0% Discount)</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="admin-content hidden" id="admin-cms-content">
+                        <div class="admin-section" style="margin-bottom:24px;">
+                            <h2 style="margin-bottom:14px;">Top Announcement Strip (Marquee &amp; Banner)</h2>
+                            <form id="cms-announcement-form">
+                                <div class="admin-product-form">
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                                            <input type="checkbox" id="cms-bar-enabled" checked style="width:auto;" />
+                                            <span>Show Top Announcement Strip on Storefront</span>
+                                        </label>
+                                    </div>
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label for="cms-bar-text">Scrolling Text</label>
+                                        <input id="cms-bar-text" type="text" value="Free Shipping For Orders Above Rs.2000" required />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-bar-bg">Background Color</label>
+                                        <input id="cms-bar-bg" type="color" value="#1f7a24" style="height:42px; padding:2px;" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-bar-color">Text Color</label>
+                                        <input id="cms-bar-color" type="color" value="#ffffff" style="height:42px; padding:2px;" />
+                                    </div>
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label for="cms-bar-bg-file">Optional Background Banner Image (Auto-converted to .webp)</label>
+                                        <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px; border:1.5px dashed #7BC142; border-radius:8px; background:#fdfdfd;">
+                                            <input type="file" id="cms-bar-bg-file" accept="image/*" style="flex:1; min-width:200px;" />
+                                            <input type="text" id="cms-bar-bg-image" placeholder="e.g. /banners/promo.webp (leave blank for solid color)" style="flex:1; min-width:220px;" />
+                                            <button type="button" id="cms-bar-clear-bg" class="btn-secondary" style="padding:8px 14px; border:none; border-radius:6px; cursor:pointer;">Clear Image</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn-primary-log2">Save Announcement Bar</button>
+                            </form>
+                        </div>
+
+                        <div class="admin-section" style="margin-bottom:24px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                                <h2 style="margin:0;">Homepage Hero Slider Banners</h2>
+                                <button type="button" id="cms-add-slide-btn" class="btn-edit" style="border:none; padding:10px 16px;">+ Add New Slide</button>
+                            </div>
+                            <div id="cms-hero-slides-list"></div>
+                            <button type="button" id="cms-save-slides-btn" class="btn-primary-log2">Save Hero Slider Banners</button>
+                        </div>
+
+                        <div class="admin-section">
+                            <h2 style="margin-bottom:14px;">Store Contact, Shipping &amp; Hakeem Details</h2>
+                            <form id="cms-store-config-form">
+                                <div class="admin-product-form">
+                                    <div class="form-group">
+                                        <label for="cms-store-name">Store Name</label>
+                                        <input id="cms-store-name" type="text" value="Mubarak Pansar" required />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-store-phone">Phone / WhatsApp</label>
+                                        <input id="cms-store-phone" type="text" value="+92-345-2233930" required />
+                                    </div>
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label for="cms-store-address">Store Street Address</label>
+                                        <input id="cms-store-address" type="text" required />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-store-hours">Store Opening Hours</label>
+                                        <input id="cms-store-hours" type="text" value="Mon–Sat, 12:00 PM – 9:00 PM" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-consultation-hours">Hakeem Consultation Hours</label>
+                                        <input id="cms-consultation-hours" type="text" value="Mon–Sat: 6 PM - 9 PM" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-hakeem-name">Hakeem Name</label>
+                                        <input id="cms-hakeem-name" type="text" value="Hakeem Syed Asim Ali" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cms-hakeem-title">Hakeem Title / Credential</label>
+                                        <input id="cms-hakeem-title" type="text" value="Lecturer, Faculty of Eastern Medicine" />
+                                    </div>
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label for="cms-tooltip-text">Floating Consultation Popup Text</label>
+                                        <input id="cms-tooltip-text" type="text" />
+                                    </div>
+                                    <div class="form-group" style="grid-column:1 / -1;">
+                                        <label for="cms-shipping-note">Checkout COD &amp; Shipping Note</label>
+                                        <input id="cms-shipping-note" type="text" />
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn-primary-log2">Save Store Details</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="modal-overlay hidden" id="edit-product-modal">
+        <div class="modal-content">
+            <form id="edit-product-form">
+                <h3>Edit Product</h3>
+                <input type="hidden" id="edit-product-id">
+                <div class="form-group">
+                    <label for="edit-product-name">Product Name</label>
+                    <input id="edit-product-name" type="text" required>
+                </div>
+                <div class="form-group">
+                    <label for="edit-product-price">Base Price (PKR)</label>
+                    <input id="edit-product-price" type="number" min="1" step="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label for="edit-product-weight">Weight (grams)</label>
+                    <input id="edit-product-weight" type="number" min="0" required>
+                </div>
+                <div class="form-group">
+                    <label for="edit-product-category">Category</label>
+                    <select id="edit-product-category" required>
+                        <option value="dry-fruits">Dry Fruits</option>
+                        <option value="herbal-tea">Herbal Tea</option>
+                        <option value="honey">Honey</option>
+                        <option value="seeds">Seeds</option>
+                        <option value="supplements">Supplements</option>
+                        <option value="custom-formula">Custom Formula</option>
+                        <option value="cold-pressed-oil">Cold Pressed Oil</option>
+                        <option value="essential-oils">Essential Oils</option>
+                        <option value="herbs">Herbs</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="edit-product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
+                        <span>Product Image (Upload File - Auto WebP)</span>
+                        <span style="font-size: 11px; font-weight: normal; color: #7BC142;">Auto-optimized</span>
+                    </label>
+                    <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #fdfdfd; padding: 10px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 4px;">
+                        <div style="flex: 1; min-width: 180px;">
+                            <input type="file" id="edit-product-image-file" accept="image/*" style="display: block; margin-bottom: 6px; font-size: 13px; width: 100%;">
+                            <input id="edit-product-image-filename" placeholder="e.g., my-image.webp" type="text" required style="width: 100%; font-size: 13px;">
+                        </div>
+                        <div id="edit-product-image-preview-box" style="width: 65px; height: 65px; border-radius: 8px; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; background: #fff; overflow: hidden; flex-shrink: 0;">
+                            <span id="edit-product-image-preview-text" style="font-size: 10px; color: #999; text-align: center;">Preview</span>
+                            <img id="edit-product-image-preview-img" src="" alt="Preview" style="display: none; width: 100%; height: 100%; object-fit: cover;">
+                        </div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="edit-product-description">Description</label>
+                    <textarea id="edit-product-description" rows="4" required></textarea>
+                </div>
+                <div class="form-group hidden" id="edit-oil-variants-section" style="background: #fdfdfd; padding: 14px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-bottom: 15px;">
+                    <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml &amp; Prices)</label>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
+                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                            <label for="edit-variant-size-1" style="font-size: 12px; font-weight: 600;">Size 1</label>
+                            <input type="text" id="edit-variant-size-1" value="30ml" style="margin-bottom: 4px; width: 100%;">
+                            <label for="edit-variant-price-1" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
+                            <input type="number" id="edit-variant-price-1" min="1" style="width: 100%;">
+                        </div>
+                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                            <label for="edit-variant-size-2" style="font-size: 12px; font-weight: 600;">Size 2</label>
+                            <input type="text" id="edit-variant-size-2" value="60ml" style="margin-bottom: 4px; width: 100%;">
+                            <label for="edit-variant-price-2" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
+                            <input type="number" id="edit-variant-price-2" min="1" style="width: 100%;">
+                        </div>
+                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                            <label for="edit-variant-size-3" style="font-size: 12px; font-weight: 600;">Size 3</label>
+                            <input type="text" id="edit-variant-size-3" value="120ml" style="margin-bottom: 4px; width: 100%;">
+                            <label for="edit-variant-price-3" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
+                            <input type="number" id="edit-variant-price-3" min="1" style="width: 100%;">
+                        </div>
+                    </div>
+                </div>
+                <div class="form-buttons">
+                    <button type="submit" class="btn-primary">Save Changes</button>
+                    <button type="button" class="btn btn-secondary" id="edit-modal-close-btn">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module" src="/admin.js?v=1.0.0"></script>
+</body>
+</html>

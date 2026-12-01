@@ -70,7 +70,7 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'", "*"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googleadservices.com", "https://*.doubleclick.net", "https://*.googleapis.com", "https://*.gstatic.com", "https://*.google.com"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googleadservices.com", "https://*.doubleclick.net", "https://*.googleapis.com", "https://*.gstatic.com", "https://*.google.com", "https://connect.facebook.net"],
         scriptSrcAttr: ["'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
@@ -216,20 +216,211 @@ const apiLimiter = createIpRateLimiter(5 * 60 * 1000, 250, 'Too many requests fr
 
 app.use('/api/', apiLimiter);
 
-// --- Auth Middleware ---
+// --- Auth & Server-Side Verification Helpers ---
+function resolveProjectFile(filename) {
+  const candidates = [
+    path.resolve(__dirname, filename),
+    path.resolve(__dirname, '..', filename),
+    path.resolve(__dirname, '../..', filename),
+    process.env.LAMBDA_TASK_ROOT ? path.resolve(process.env.LAMBDA_TASK_ROOT, filename) : '',
+    path.resolve(process.cwd(), filename)
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return path.resolve(__dirname, filename);
+}
+
+function verifyAdminSession(req) {
+  const token = req.cookies?.admin_token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const email = String(decoded.email || '').toLowerCase().trim();
+    if (decoded.role === 'superadmin') {
+      const validSuper = (SUPER_ADMIN_EMAIL && email === SUPER_ADMIN_EMAIL) ||
+        (ADMIN_SECONDARY_EMAIL && email === ADMIN_SECONDARY_EMAIL);
+      return validSuper ? { ...decoded, email, token } : null;
+    }
+    if (decoded.role === 'admin') {
+      const activeSubAdmin = store.getAdmins().find(a => a.email.toLowerCase() === email && a.active);
+      return activeSubAdmin ? { ...decoded, email, token } : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function authenticateToken(req, res, next) {
-  const token = req.cookies.admin_token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
+  const token = req.cookies?.admin_token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
   if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded;
-    next();
-  } catch (err) {
-    return res.status(403).json({ error: 'Invalid or expired session' });
+  const verified = verifyAdminSession(req);
+  if (!verified) {
+    return res.status(403).json({ error: 'Invalid, expired, or unauthorized session' });
   }
+  req.user = verified;
+  next();
+}
+
+const ALLOWED_ORDER_STATUSES = new Set(['pending', 'processing', 'fulfilled', 'cancelled', 'completed']);
+const ALLOWED_APPOINTMENT_STATUSES = new Set(['pending', 'confirmed', 'completed', 'cancelled']);
+
+function validateProductPayload(body, isUpdate = false) {
+  if (!body || typeof body !== 'object') return 'Invalid product payload';
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const category = typeof body.category === 'string' ? body.category.trim() : '';
+  if (!name) return 'Product name is required';
+  if (!category) return 'Product category is required';
+
+  const price = Number(body.price);
+  if (!Number.isFinite(price) || price < 0) return 'Product price must be a non-negative number';
+
+  const weight = body.weight === undefined || body.weight === '' ? 0 : Number(body.weight);
+  if (!Number.isFinite(weight) || weight < 0) return 'Product weight must be a non-negative number';
+
+  if (body.image !== undefined && body.image !== '') {
+    const img = String(body.image).trim();
+    if (/^(javascript|data:text|vbscript):/i.test(img)) return 'Invalid product image path';
+  }
+
+  let hasPositiveVariant = false;
+  if (Array.isArray(body.variants) && body.variants.length > 0) {
+    for (const v of body.variants) {
+      const vSize = v && v.size ? String(v.size).trim() : '';
+      const vPrice = Number(v?.price ?? v?.originalPrice ?? 0);
+      if (!vSize || !Number.isFinite(vPrice) || vPrice <= 0) {
+        return 'Each oil variant must include a size and a positive price';
+      }
+      hasPositiveVariant = true;
+    }
+  }
+
+  if (price <= 0 && !hasPositiveVariant) {
+    return 'Product price must be greater than zero';
+  }
+  return null;
+}
+
+function buildVerifiedOrderItems(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 100) {
+    return { error: 'Order must contain between 1 and 100 items' };
+  }
+
+  const verifiedItems = [];
+  let subtotal = 0;
+
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object') {
+      return { error: 'Invalid order item entry' };
+    }
+    const quantity = Number(raw.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+      return { error: 'Item quantity must be an integer between 1 and 999' };
+    }
+
+    const isCustomFormula = Boolean(raw.isCustomFormula) || String(raw.id || '').startsWith('custom-formula-');
+    if (isCustomFormula) {
+      const ingredients = Array.isArray(raw.formulaIngredients) ? raw.formulaIngredients : [];
+      if (ingredients.length === 0 || ingredients.length > 50) {
+        return { error: 'Custom formula must include valid ingredients' };
+      }
+      let formulaUnitPrice = 0;
+      const sanitizedIngredients = [];
+      for (const ing of ingredients) {
+        const grams = Number(ing?.quantity ?? ing?.grams ?? 0);
+        if (!Number.isFinite(grams) || grams <= 0 || grams > 10000) {
+          return { error: 'Invalid ingredient weight in custom formula' };
+        }
+        let catalogHerb = ing?.productId ? store.getProductById(String(ing.productId)) : null;
+        if (!catalogHerb && ing?.name) {
+          const cleanIngName = String(ing.name).trim().toLowerCase();
+          catalogHerb = store.getAllProducts().find(p => p.name && p.name.toLowerCase() === cleanIngName && p.pricePerGram > 0) || null;
+        }
+        const ratePerGram = catalogHerb && catalogHerb.pricePerGram > 0 ? Number(catalogHerb.pricePerGram) : 0;
+        formulaUnitPrice += ratePerGram * grams;
+        sanitizedIngredients.push({
+          productId: catalogHerb ? catalogHerb.id : null,
+          name: catalogHerb ? catalogHerb.name : String(ing?.name || 'Custom Herb').slice(0, 100),
+          quantity: grams,
+          pricePerGram: ratePerGram
+        });
+      }
+      formulaUnitPrice = Math.round(formulaUnitPrice * 100) / 100;
+      const lineTotal = Math.round(formulaUnitPrice * quantity * 100) / 100;
+      subtotal += lineTotal;
+      verifiedItems.push({
+        id: String(raw.id || `custom-formula-${Date.now()}`).slice(0, 80),
+        name: String(raw.name || 'Custom Formula').slice(0, 120),
+        description: String(raw.description || '').slice(0, 500),
+        isCustomFormula: true,
+        formulaIngredients: sanitizedIngredients,
+        quantity,
+        salePrice: formulaUnitPrice,
+        originalPrice: formulaUnitPrice,
+        lineTotal,
+        image: '/banners/collection-5.webp'
+      });
+      continue;
+    }
+
+    const baseProdId = String(raw.originalProductId || String(raw.id || '').split('_')[0]).trim();
+    const product = store.getProductById(baseProdId);
+    if (!product) {
+      return { error: `Product not found in store catalog: ${baseProdId}` };
+    }
+
+    let unitSalePrice = Number(product.salePrice);
+    let unitOriginalPrice = Number(product.originalPrice);
+    let selectedSize = null;
+    let displayName = product.name;
+
+    if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
+      const requestedSize = raw.variantSize
+        ? String(raw.variantSize).trim()
+        : (String(raw.id || '').includes('_') ? String(raw.id).split('_').slice(1).join('_').trim() : '');
+      const matchedVariant = requestedSize
+        ? product.variants.find(v => String(v.size).toLowerCase() === requestedSize.toLowerCase())
+        : product.variants[0];
+      if (!matchedVariant) {
+        return { error: `Invalid size "${requestedSize}" for product "${product.name}"` };
+      }
+      selectedSize = matchedVariant.size;
+      unitSalePrice = Number(matchedVariant.salePrice);
+      unitOriginalPrice = Number(matchedVariant.originalPrice);
+      displayName = `${product.name} (${selectedSize})`;
+    }
+
+    if (!Number.isFinite(unitSalePrice) || unitSalePrice < 0) {
+      return { error: `Invalid catalog price for product "${product.name}"` };
+    }
+
+    unitSalePrice = Math.round(unitSalePrice * 100) / 100;
+    const lineTotal = Math.round(unitSalePrice * quantity * 100) / 100;
+    subtotal += lineTotal;
+
+    verifiedItems.push({
+      id: selectedSize ? `${product.id}_${selectedSize}` : product.id,
+      originalProductId: product.id,
+      name: displayName,
+      category: product.category,
+      variantSize: selectedSize,
+      quantity,
+      salePrice: unitSalePrice,
+      originalPrice: Math.round(unitOriginalPrice * 100) / 100,
+      lineTotal,
+      image: product.image
+    });
+  }
+
+  subtotal = Math.round(subtotal * 100) / 100;
+  const freeThreshold = Number(store.getSettings()?.storeConfig?.freeShippingThreshold ?? 2000);
+  const shipping = subtotal >= freeThreshold ? 0 : 200;
+  const total = Math.round((subtotal + shipping) * 100) / 100;
+
+  return { verifiedItems, subtotal, shipping, total };
 }
 
 // --- Health Check for Hostinger/PM2 ---
@@ -291,22 +482,45 @@ app.get('/api/settings', (req, res) => {
   res.json(store.getSettings());
 });
 
-// 4. Create Order (Public Checkout with Rate Limiter)
+// 4. Create Order (Public Checkout with Server-Side Price & Item Verification)
 app.post('/api/orders', orderLimiter, async (req, res) => {
-  const { customer, items, paymentMethod, total } = req.body;
-  if (!customer || !items || !Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Invalid order data' });
+  const { customer, items, paymentMethod } = req.body || {};
+  const customerName = typeof customer?.name === 'string' ? customer.name.trim() : '';
+  const customerPhone = typeof customer?.phone === 'string' ? customer.phone.trim() : '';
+  const customerAddress = typeof customer?.address === 'string' ? customer.address.trim() : '';
+  const customerEmail = typeof customer?.email === 'string' ? customer.email.trim() : '';
+
+  if (!customerName || !customerPhone || !customerAddress) {
+    return res.status(400).json({ error: 'Customer name, phone, and address are required' });
+  }
+
+  const verification = buildVerifiedOrderItems(items);
+  if (verification.error) {
+    return res.status(400).json({ error: verification.error });
   }
 
   const newOrder = store.addOrder({
-    customer,
-    items,
-    paymentMethod: paymentMethod || 'Cash on Delivery',
-    total: parseFloat(total) || 0
+    customer: {
+      name: customerName,
+      email: customerEmail,
+      phone: customerPhone,
+      address: customerAddress
+    },
+    items: verification.verifiedItems,
+    paymentMethod: typeof paymentMethod === 'string' && paymentMethod.trim() ? paymentMethod.trim().slice(0, 60) : 'Cash on Delivery',
+    subtotal: verification.subtotal,
+    shipping: verification.shipping,
+    total: verification.total
   });
 
   await store.flushPendingSaves();
-  res.status(201).json({ success: true, orderId: newOrder.id });
+  res.status(201).json({
+    success: true,
+    orderId: newOrder.id,
+    subtotal: newOrder.subtotal,
+    shipping: newOrder.shipping,
+    total: newOrder.total
+  });
 });
 
 // 5. Create Appointment (Public Booking with Rate Limiter)
@@ -384,19 +598,14 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   res.status(401).json({ error: 'Invalid email or password' });
 });
 
-// 7. Check Current Auth
+// 7. Check Current Auth (Server-verified role & active status)
 app.get('/api/auth/me', (req, res) => {
-  const token = req.cookies.admin_token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
-  if (!token) {
+  const verified = verifyAdminSession(req);
+  if (!verified) {
     return res.json({ authenticated: false });
   }
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    res.json({ authenticated: true, user: decoded, token });
-  } catch (err) {
-    res.json({ authenticated: false });
-  }
+  const { token, ...user } = verified;
+  res.json({ authenticated: true, user });
 });
 
 // 8. Auth Logout
@@ -409,20 +618,25 @@ app.post('/api/auth/logout', (req, res) => {
 // PROTECTED ADMIN API ROUTES
 // ==========================================
 
-// Add Product (with Oil 3-Size Variants support)
+// Add Product (with Oil 3-Size Variants support & Server-Side Validation)
 app.post('/api/admin/products', authenticateToken, adminWriteLimiter, async (req, res) => {
-  const productData = req.body;
-  if (!productData.name || !productData.category) {
-    return res.status(400).json({ error: 'Product name and category are required' });
+  const validationError = validateProductPayload(req.body, false);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
   }
 
-  const added = store.addProduct(productData, req.user.email);
+  const added = store.addProduct(req.body, req.user.email);
   await store.flushPendingSaves();
   res.status(201).json({ success: true, product: added });
 });
 
-// Update Product
+// Update Product (Server-Side Validation)
 app.put('/api/admin/products/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const validationError = validateProductPayload(req.body, true);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
   const updated = store.updateProduct(req.params.id, req.body, req.user.email);
   if (!updated) {
     return res.status(404).json({ error: 'Product not found' });
@@ -504,12 +718,21 @@ app.post('/api/admin/upload-image', authenticateToken, adminWriteLimiter, async 
 
 // Bulk Upload Products via CSV
 app.post('/api/admin/products/bulk', authenticateToken, adminWriteLimiter, async (req, res) => {
-  const { products } = req.body;
+  const { products } = req.body || {};
   if (!Array.isArray(products) || products.length === 0) {
     return res.status(400).json({ error: 'No products provided' });
   }
 
-  const count = store.bulkAddProducts(products, req.user.email);
+  const validProducts = [];
+  for (const p of products) {
+    const err = validateProductPayload(p, false);
+    if (err) {
+      return res.status(400).json({ error: `Invalid row "${p?.name || 'unknown'}": ${err}` });
+    }
+    validProducts.push(p);
+  }
+
+  const count = store.bulkAddProducts(validProducts, req.user.email);
   await store.flushPendingSaves();
   res.json({ success: true, count });
 });
@@ -520,12 +743,19 @@ app.get('/api/admin/orders', authenticateToken, (req, res) => {
 });
 
 // Update Order Status
-app.put('/api/admin/orders/:id', authenticateToken, (req, res) => {
-  const { status, assignedTo } = req.body;
+app.put('/api/admin/orders/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const { status, assignedTo } = req.body || {};
+  if (status !== undefined && !ALLOWED_ORDER_STATUSES.has(String(status))) {
+    return res.status(400).json({ error: 'Invalid order status' });
+  }
+  if (assignedTo !== undefined && assignedTo !== null && typeof assignedTo !== 'string') {
+    return res.status(400).json({ error: 'Invalid assignedTo value' });
+  }
   const updated = store.updateOrderStatus(req.params.id, status, assignedTo, req.user.email);
   if (!updated) {
     return res.status(404).json({ error: 'Order not found' });
   }
+  await store.flushPendingSaves();
   res.json({ success: true, order: updated });
 });
 
@@ -535,27 +765,33 @@ app.get('/api/admin/appointments', authenticateToken, (req, res) => {
 });
 
 // Update Appointment Status
-app.put('/api/admin/appointments/:id', authenticateToken, (req, res) => {
-  const { status } = req.body;
+app.put('/api/admin/appointments/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const { status } = req.body || {};
+  if (!status || !ALLOWED_APPOINTMENT_STATUSES.has(String(status))) {
+    return res.status(400).json({ error: 'Invalid appointment status' });
+  }
   const updated = store.updateAppointmentStatus(req.params.id, status, req.user.email);
   if (!updated) {
     return res.status(404).json({ error: 'Appointment not found' });
   }
+  await store.flushPendingSaves();
   res.json({ success: true, appointment: updated });
 });
 
 // Categories Admin
-app.post('/api/admin/categories', authenticateToken, (req, res) => {
-  const { name, slug } = req.body;
+app.post('/api/admin/categories', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const { name, slug } = req.body || {};
   if (!name || !slug) {
     return res.status(400).json({ error: 'Name and slug required' });
   }
   const cat = store.addCategory(name, slug, req.user.email);
+  await store.flushPendingSaves();
   res.json({ success: true, category: cat });
 });
 
-app.delete('/api/admin/categories/:id', authenticateToken, (req, res) => {
+app.delete('/api/admin/categories/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
   const deleted = store.deleteCategory(req.params.id, req.user.email);
+  await store.flushPendingSaves();
   res.json({ success: deleted });
 });
 
@@ -567,34 +803,37 @@ app.get('/api/admin/admins', authenticateToken, (req, res) => {
   res.json(store.getAdmins().map(({ password, ...safeAdmin }) => safeAdmin));
 });
 
-app.post('/api/admin/admins', authenticateToken, async (req, res) => {
+app.post('/api/admin/admins', authenticateToken, adminWriteLimiter, async (req, res) => {
   if (req.user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Super Admin only' });
   }
-  const { name, email, password } = req.body;
-  if (!name || !email || !password) {
-    return res.status(400).json({ error: 'Name, email, and password required' });
+  const { name, email, password } = req.body || {};
+  if (!name || !email || !password || String(password).length < 6) {
+    return res.status(400).json({ error: 'Name, email, and password (min 6 chars) required' });
   }
 
   const hash = await bcrypt.hash(password, 10);
   const newAdmin = store.addAdmin(name, email, hash, req.user.email);
+  await store.flushPendingSaves();
   res.json({ success: true, admin: newAdmin });
 });
 
-app.delete('/api/admin/admins/:id', authenticateToken, (req, res) => {
+app.delete('/api/admin/admins/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
   if (req.user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Super Admin only' });
   }
   const removed = store.removeAdmin(req.params.id, req.user.email);
+  await store.flushPendingSaves();
   res.json({ success: removed });
 });
 
-app.put('/api/admin/admins/:id/toggle', authenticateToken, (req, res) => {
+app.put('/api/admin/admins/:id/toggle', authenticateToken, adminWriteLimiter, async (req, res) => {
   if (req.user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Super Admin only' });
   }
-  const { active } = req.body;
-  const updated = store.toggleAdminStatus(req.params.id, active, req.user.email);
+  const { active } = req.body || {};
+  const updated = store.toggleAdminStatus(req.params.id, Boolean(active), req.user.email);
+  await store.flushPendingSaves();
   res.json({ success: true, admin: updated });
 });
 
@@ -610,8 +849,24 @@ app.put('/api/admin/settings', authenticateToken, adminWriteLimiter, async (req,
   res.json({ success: true, settings: updated });
 });
 
-// Automated Discount & Markup Campaign Engine
+// Automated Discount & Markup Campaign Engine (Server-Side Validation)
 app.post('/api/admin/discounts/apply', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const { scope, targetCategory, markupPercent, discountPercent } = req.body || {};
+  const markup = Number(markupPercent ?? 0);
+  const discount = Number(discountPercent ?? 7);
+  if (!Number.isFinite(markup) || markup < 0 || markup > 300) {
+    return res.status(400).json({ error: 'Markup percent must be between 0 and 300' });
+  }
+  if (!Number.isFinite(discount) || discount < 0 || discount > 90) {
+    return res.status(400).json({ error: 'Discount percent must be between 0 and 90' });
+  }
+  if (scope && !['all', 'category', 'products'].includes(scope)) {
+    return res.status(400).json({ error: 'Invalid discount campaign scope' });
+  }
+  if (scope === 'category' && !String(targetCategory || '').trim()) {
+    return res.status(400).json({ error: 'Target category is required for category scope' });
+  }
+
   const campaign = store.updateDiscountCampaign(req.body || {}, req.user.email);
   await store.flushPendingSaves();
   res.json({ success: true, discountCampaign: campaign, productsCount: store.getAllProducts().length });
@@ -621,6 +876,31 @@ app.post('/api/admin/discounts/reset', authenticateToken, adminWriteLimiter, asy
   const campaign = store.resetDiscountCampaign(req.user.email);
   await store.flushPendingSaves();
   res.json({ success: true, discountCampaign: campaign, productsCount: store.getAllProducts().length });
+});
+
+// ==========================================
+// DEDICATED LOGIN-PROTECTED ADMIN ROUTES
+// ==========================================
+app.get(['/admin', '/admin/*'], (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const verified = verifyAdminSession(req);
+  if (!verified) {
+    return res.redirect(302, '/login?next=/admin');
+  }
+  return res.sendFile(resolveProjectFile('admin.html'));
+});
+
+app.get('/admin.js', authenticateToken, (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
+  return res.sendFile(resolveProjectFile('admin.js'));
+});
+
+app.get('/admin.html', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return res.status(404).send('Not Found');
 });
 
 // Dynamic media fallback from Netlify Blobs for images uploaded via Admin Panel after deploy

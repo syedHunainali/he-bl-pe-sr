@@ -6,7 +6,7 @@
 
 [functions]
   node_bundler = "esbuild"
-  included_files = ["index.html", "data/*.json"]
+  included_files = ["index.html", "admin.html", "admin.js", "data/*.json"]
 
 [[redirects]]
   from = "/*"

@@ -249,6 +249,39 @@ body {
     cursor: not-allowed;
 }
 
+/* Floating WhatsApp Order Button */
+.floating-whatsapp-btn {
+    position: fixed;
+    bottom: 24px;
+    left: 24px;
+    height: 44px;
+    padding: 0 16px;
+    background: #128C7E;
+    color: #ffffff;
+    border-radius: 999px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    z-index: 950;
+    contain: layout style;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.floating-whatsapp-btn:hover {
+    background: #0d7367;
+    transform: translateY(-2px);
+    color: #ffffff;
+}
+
+.floating-whatsapp-btn:focus-visible {
+    outline: 3px solid #7BC142;
+    outline-offset: 2px;
+}
+
 /* Floating Appointment Button */
 .floating-appointment-btn {
     position: fixed;
@@ -1922,6 +1955,80 @@ body {
     text-decoration: none;
 }
 
+/* Store Policy Pages & Checkout Policy Links */
+.policy-container {
+    max-width: 880px;
+    margin: 0 auto;
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 10px;
+    padding: 32px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+.policy-updated {
+    font-size: 13px;
+    color: #666;
+    margin-bottom: 18px;
+}
+
+.policy-section {
+    margin-bottom: 22px;
+}
+
+.policy-section:last-child {
+    margin-bottom: 0;
+}
+
+.policy-section h3 {
+    color: #1b4332;
+    font-size: 18px;
+    margin-bottom: 8px;
+}
+
+.policy-section p,
+.policy-section li {
+    color: #444;
+    line-height: 1.7;
+    margin-bottom: 8px;
+}
+
+.policy-section ul {
+    padding-left: 20px;
+    margin-bottom: 10px;
+}
+
+.policy-section a {
+    color: #2d7a22;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.policy-section a:hover {
+    text-decoration: underline;
+}
+
+.checkout-policy-note {
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: #f6faf4;
+    border: 1px solid #d9ead3;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #444;
+    line-height: 1.6;
+}
+
+.checkout-policy-note a {
+    color: #2d7a22;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.checkout-policy-note a:hover {
+    text-decoration: underline;
+}
+
 /* Form Groups */
 .form-group {
     margin-bottom: 15px;
@@ -2260,6 +2367,19 @@ body {
         font-size: 24px;
     }
 
+    .floating-whatsapp-btn {
+        bottom: 14px;
+        left: 14px;
+        height: 40px;
+        padding: 0 13px;
+        font-size: 13px;
+        gap: 6px;
+    }
+
+    .footer {
+        padding-bottom: 74px;
+    }
+
     .floating-appointment-btn {
         width: 60px;
         height: 60px;
@@ -2403,4 +2523,33 @@ body {
 .product-detail-variants .size-option-btn {
     padding: 6px 14px;
     font-size: 14px;
+}
+
+.product-shipping-note {
+    margin: 10px 0 14px;
+    padding: 10px 14px;
+    background: #f6faf4;
+    border: 1px solid #d9ead3;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #1b4332;
+}
+
+.cart-shipping-banner {
+    margin: 12px 0;
+    padding: 10px 14px;
+    background: #f6faf4;
+    border: 1px solid #d9ead3;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #1b4332;
+    line-height: 1.5;
+}
+
+@media print {
+    .floating-whatsapp-btn,
+    .floating-appointment-btn,
+    .appointment-tooltip {
+        display: none !important;
+    }
 }

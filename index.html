@@ -50,10 +50,10 @@
     }
     </script>
 
-    <link rel="preload" href="/styles.css?v=2.6.0" as="style" />
+    <link rel="preload" href="/styles.css?v=2.8.0" as="style" />
     <link rel="preload" href="/banners/Banner1.webp" as="image" media="(min-width: 769px)" fetchpriority="high" />
     <link rel="preload" href="/banners/MBanner1.webp" as="image" media="(max-width: 768px)" fetchpriority="high" />
-    <link rel="stylesheet" href="/styles.css?v=2.6.0" />
+    <link rel="stylesheet" href="/styles.css?v=2.8.0" />
     <!-- Google Tag Manager & Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-5KQ9P6WS"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17457105886"></script>
@@ -63,10 +63,25 @@
         gtag('js', new Date());
         gtag('config', 'AW-17457105886');
     </script>
+    <!-- Meta Pixel Code -->
+    <script>
+        !function(f,b,e,v,n,t,s)
+        {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+        n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+        if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+        n.queue=[];t=b.createElement(e);t.async=!0;
+        t.src=v;s=b.getElementsByTagName(e)[0];
+        s.parentNode.insertBefore(t,s)}(window, document,'script',
+        'https://connect.facebook.net/en_US/fbevents.js');
+        fbq('init', '1495055706165912');
+        fbq('track', 'PageView');
+    </script>
+    <!-- End Meta Pixel Code -->
     <base href="/" />
 </head>
 
 <body>
+    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1495055706165912&ev=PageView&noscript=1" alt="" /></noscript>
     <div class="modal-overlay hidden" id="custom-modal">
         <div class="modal-content">
             <p id="modal-message"></p>
@@ -84,6 +99,11 @@
         </div>
     </div>
     
+    <a id="floating-whatsapp-btn" class="floating-whatsapp-btn" href="https://wa.me/923452233930?text=Assalam-o-Alaikum%20Mubarak%20Pansar%2C%20I%20would%20like%20to%20place%20an%20order.%20Please%20guide%20me." target="_blank" rel="noopener noreferrer" aria-label="Order on WhatsApp" title="Order on WhatsApp (+92-345-2233930)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.03 2C6.51 2 2.02 6.48 2.02 12c0 1.98.58 3.91 1.67 5.56L2 22l4.57-1.64A9.96 9.96 0 0 0 12.03 22c5.52 0 10.01-4.48 10.01-10S17.55 2 12.03 2zm5.82 14.12c-.24.68-1.42 1.3-1.97 1.38-.52.08-1.18.11-1.9-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5.01-4.37-5.16-4.57-.15-.2-1.23-1.64-1.23-3.13 0-1.49.78-2.22 1.06-2.52.27-.3.6-.38.8-.38.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.84 2.05.91 2.2.07.15.12.33.02.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.53-.15.15-.31.32-.13.62.18.3.78 1.29 1.68 2.09 1.15 1.03 2.13 1.35 2.43 1.5.3.15.48.13.66-.07.18-.2.76-.89.96-1.19.2-.3.4-.25.67-.15.27.1 1.75.83 2.05.98.3.15.5.22.58.34.08.12.08.7-.16 1.38z"/></svg>
+        <span>Order on WhatsApp</span>
+    </a>
+
     <button class="floating-appointment-btn" onclick="navigateTo('/book-appointment')" title="Book Consultation with Hakeem Syed Asim Ali" aria-label="Book Consultation"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></button>
     
     <div class="appointment-tooltip" id="appointment-tooltip">
@@ -137,10 +157,10 @@
         <div class="promo-announcement-bar" id="promo-announcement-bar">
             <div class="marquee-container">
                 <div class="marquee-text">
-                    <span>Free Shipping For Orders Above Rs.2000</span>
-                    <span>Free Shipping For Orders Above Rs.2000</span>
-                    <span>Free Shipping For Orders Above Rs.2000</span>
-                    <span>Free Shipping For Orders Above Rs.2000</span>
+                    <span>Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000</span>
+                    <span>Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000</span>
+                    <span>Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000</span>
+                    <span>Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000</span>
                 </div>
             </div>
         </div>
@@ -555,10 +575,13 @@
                                     <div class="payment-tab active" onclick="showPaymentContent('cod')">Cash on Delivery</div>
                                 </div>
                                 <div class="payment-content" id="cod-content">
-                                    <p>You will pay in cash when your order is delivered. Free shipping applies on orders above Rs. 2,000.</p>
+                                    <p>Pay in cash on delivery. Shipping is Rs. 200 for orders below Rs. 2,000 and free on orders Rs. 2,000 and above.</p>
                                 </div>
                             </div>
-                            <button class="btn-primary" style="margin-top: 20px;" type="submit">Place Order</button>
+                            <div class="checkout-policy-note">
+                                <p>By placing your order, you agree to our <a href="/terms" data-route="/terms">Terms &amp; Conditions</a>, <a href="/privacy-policy" data-route="/privacy-policy">Privacy Policy</a>, <a href="/shipping-policy" data-route="/shipping-policy">Shipping Policy</a>, and <a href="/returns-policy" data-route="/returns-policy">Returns &amp; Refund Policy</a>.</p>
+                            </div>
+                            <button class="btn-primary" style="margin-top: 16px;" type="submit">Place Order</button>
                         </form>
                     </div>
                     <div class="order-summary">
@@ -616,284 +639,6 @@
                 </div>
             </div>
         </div>
-        
-        <div class="page hidden" id="admin-page">
-            <div class="page-header">
-                <div class="container">
-                    <h2>Admin Panel</h2>
-                </div>
-            </div>
-            <div class="page-content">
-                <div class="container admin-panel">
-                    <div class="admin-tabs">
-                        <div class="admin-tab active" onclick="showAdminContent('orders')">Orders</div>
-                        <div class="admin-tab" onclick="showAdminContent('appointments')">Appointments</div>
-                        <div class="admin-tab" onclick="showAdminContent('products')">Add Product</div>
-                        <div class="admin-tab" onclick="showAdminContent('manage')">Manage Products</div>
-                    </div>
-                    <div class="admin-content" id="admin-orders-content">
-                        <h3 style="margin-bottom: 20px;">Received Orders</h3>
-                        <div id="orders-list"></div>
-                    </div>
-                    <div class="admin-content hidden" id="admin-appointments-content">
-                        <h3 style="margin-bottom: 20px;">Appointment Bookings</h3>
-                        <div id="appointments-list"></div>
-                    </div>
-                    <div class="admin-content hidden" id="admin-products-content">
-                        <div class="admin-section">
-                            <h3 style="margin-bottom: 20px;">Add a New Product</h3>
-                            <form id="add-product-form">
-                                <div class="admin-product-form">
-                                    <div class="form-group">
-                                        <label for="product-name">Product Name</label>
-                                        <input id="product-name" required="" type="text" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="product-price">Price (PKR)</label>
-                                        <input id="product-price" required="" type="number" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="product-weight">Weight (grams)</label>
-                                        <input id="product-weight" type="number" min="1" required />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="product-category">Category</label>
-                                        <select id="product-category" required>
-                                            <option value="dry-fruits">Dry Fruits</option>
-                                            <option value="herbal-tea">Herbal Tea</option>
-                                            <option value="honey">Honey</option>
-                                            <option value="seeds">Seeds</option>
-                                            <option value="supplements">Supplements</option>
-                                            <option value="custom-formula">Custom Formula</option>
-                                            <option value="cold-pressed-oil">Cold Pressed Oil</option>
-                                            <option value="essential-oils">Essential Oils</option>
-                                            <option value="herbs">Herbs</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group" style="grid-column: 1 / -1;">
-                                        <label for="product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
-                                            <span>Product Image (Upload File - Auto WebP)</span>
-                                            <span style="font-size: 11px; font-weight: normal; color: #7BC142;">Auto-optimized to .webp</span>
-                                        </label>
-                                        <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap; background: #fdfdfd; padding: 12px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 4px;">
-                                            <div style="flex: 1; min-width: 220px;">
-                                                <input type="file" id="product-image-file" accept="image/*" style="display: block; margin-bottom: 6px; font-size: 13px; width: 100%;">
-                                                <small style="color: #666; display: block; font-size: 12px;">Choose any image (JPG, PNG, WEBP). It will be saved directly in <code>/images/</code> as optimized <code>.webp</code>.</small>
-                                                <input id="product-image-filename" placeholder="Or enter filename e.g. my-image.webp" required="" type="text" style="margin-top: 8px; width: 100%; font-size: 13px;" />
-                                            </div>
-                                            <div id="product-image-preview-box" style="width: 75px; height: 75px; border-radius: 8px; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; background: #fff; overflow: hidden; flex-shrink: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
-                                                <span id="product-image-preview-text" style="font-size: 11px; color: #999; text-align: center; padding: 4px;">No Image</span>
-                                                <img id="product-image-preview-img" src="" alt="Preview" style="display: none; width: 100%; height: 100%; object-fit: cover;">
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="form-group" style="grid-column: 1 / -1;">
-                                        <label for="product-description">Description</label>
-                                        <textarea id="product-description" required="" rows="4"></textarea>
-                                    </div>
-                                    <div class="form-group hidden" id="oil-variants-section" style="grid-column: 1 / -1; background: #fdfdfd; padding: 16px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 10px;">
-                                        <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml & Prices)</label>
-                                        <small style="color: #666; display: block; margin-bottom: 12px;">Specify prices for 3 bottle sizes. If left empty, default prices will be calculated automatically.</small>
-                                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;">
-                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-1" style="font-size: 13px; font-weight: 600;">Size 1</label>
-                                                <input type="text" id="variant-size-1" value="30ml" style="margin-bottom: 6px; width: 100%;">
-                                                <label for="variant-price-1" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-1" placeholder="e.g. 450" style="width: 100%;">
-                                            </div>
-                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-2" style="font-size: 13px; font-weight: 600;">Size 2</label>
-                                                <input type="text" id="variant-size-2" value="60ml" style="margin-bottom: 6px; width: 100%;">
-                                                <label for="variant-price-2" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-2" placeholder="e.g. 850" style="width: 100%;">
-                                            </div>
-                                            <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-3" style="font-size: 13px; font-weight: 600;">Size 3</label>
-                                                <input type="text" id="variant-size-3" value="120ml" style="margin-bottom: 6px; width: 100%;">
-                                                <label for="variant-price-3" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-3" placeholder="e.g. 1600" style="width: 100%;">
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <button class="btn-primary-log2" style="margin-top: 20px; width: auto;" type="submit">Add Product</button>
-                            </form>
-                        </div>
-
-                        <div class="admin-section">
-                            <h3 style="margin-bottom: 20px;">Bulk Add Products via CSV</h3>
-                            <form id="bulk-add-form">
-                                <div class="form-group">
-                                    <label for="csv-file-input">Upload CSV File</label>
-                                    <input type="file" id="csv-file-input" accept=".csv" required>
-                                    <small>CSV format: name,price,weight,category,description,image_filename</small>
-                                </div>
-                                <button class="btn-primary-log" style="width: auto;" type="submit">Upload and Add Products</button>
-                            </form>
-                            <div id="bulk-upload-status" style="margin-top: 15px; font-weight: bold;"></div>
-                        </div>
-                    </div>
-                    <div class="admin-content hidden" id="admin-manage-content">
-                        <div class="admin-manage-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
-                            <h3 style="margin: 0;">Manage Products (<span id="admin-products-count">0</span>)</h3>
-                            <div class="admin-search-wrapper" style="position: relative; width: 100%; max-width: 360px;">
-                                <input type="text" id="admin-product-search" placeholder="Search by name, category, or ID..." 
-                                       style="width: 100%; padding: 10px 14px 10px 36px; border: 1.5px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; box-sizing: border-box;" />
-                                <span style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #888; pointer-events: none; display: inline-flex; align-items: center;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
-                                <button type="button" id="admin-product-search-clear" onclick="clearAdminProductSearch()" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; font-size: 18px; color: #999; cursor: pointer; display: none; line-height: 1;">&times;</button>
-                            </div>
-                        </div>
-                        <div id="admin-products-list"></div>
-                    </div>
-                    <div class="admin-content hidden" id="admin-discounts-content">
-                        <div class="admin-section">
-                            <h3 style="margin-bottom: 10px;">Automated Sale &amp; Discount Campaign Manager</h3>
-                            <p style="color:#555; font-size:14px; margin-bottom:16px;">Configure automated sale campaigns (e.g., <strong>12.12 Sale</strong>). Apply a price increment (%) on real base prices and then apply the discount (%) automatically across all products or chosen categories—without permanently overwriting real base prices.</p>
-                            <div id="discount-campaign-status" style="padding:12px 16px; border-radius:8px; background:#f0fdf4; border:1px solid #bbf7d0; margin-bottom:20px; font-size:14px;"></div>
-                            <form id="discount-campaign-form">
-                                <div class="admin-product-form">
-                                    <div class="form-group">
-                                        <label for="campaign-name">Campaign Name</label>
-                                        <input id="campaign-name" type="text" placeholder="e.g. 12.12 Mega Sale" value="12.12 Sale" required />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="campaign-scope">Apply Discount Scope</label>
-                                        <select id="campaign-scope">
-                                            <option value="all">All Products Storewide</option>
-                                            <option value="category">Specific Category Only</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group hidden" id="campaign-category-group">
-                                        <label for="campaign-category">Target Category</label>
-                                        <select id="campaign-category">
-                                            <option value="dry-fruits">Dry Fruits</option>
-                                            <option value="herbal-tea">Herbal Tea</option>
-                                            <option value="honey">Honey</option>
-                                            <option value="seeds">Seeds</option>
-                                            <option value="supplements">Supplements</option>
-                                            <option value="cold-pressed-oil">Cold Pressed Oil</option>
-                                            <option value="essential-oils">Essential Oils</option>
-                                            <option value="herbs">Herbs</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="campaign-markup">Price Increment / Markup % (before discount)</label>
-                                        <input id="campaign-markup" type="number" min="0" max="300" step="0.5" value="10" required />
-                                        <small style="color:#666;">Example: 10 adds +10% to real price as displayed strikethrough price.</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="campaign-discount">Discount % OFF (shown on badge)</label>
-                                        <input id="campaign-discount" type="number" min="0" max="90" step="0.5" value="20" required />
-                                        <small style="color:#666;">Example: 20 applies 20% OFF on the marked-up price.</small>
-                                    </div>
-                                </div>
-                                <div style="margin-top:18px; padding:14px; background:#fff; border:1.5px dashed #7BC142; border-radius:8px;">
-                                    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                                        <label for="campaign-preview-base" style="font-weight:600; font-size:13px;">Live Calculator Preview (Real Base Rs.):</label>
-                                        <input id="campaign-preview-base" type="number" value="1000" min="1" style="width:110px; padding:6px 10px; border:1px solid #ccc; border-radius:6px;" />
-                                    </div>
-                                    <div id="campaign-preview-result" style="margin-top:8px; font-size:14px; color:#1b4332;"></div>
-                                </div>
-                                <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:20px;">
-                                    <button type="submit" class="btn-primary-log2" style="margin-top:0;">Apply Sale Campaign</button>
-                                    <button type="button" id="reset-discount-btn" class="btn-delete" style="padding:12px 20px; border:none; border-radius:8px; font-size:15px; font-weight:bold;">Reset to Default (0% Markup / 7% OFF)</button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                    <div class="admin-content hidden" id="admin-cms-content">
-                        <div class="admin-section" style="margin-bottom:24px;">
-                            <h3 style="margin-bottom:14px;">Top Announcement Strip (Marquee &amp; Banner)</h3>
-                            <form id="cms-announcement-form">
-                                <div class="admin-product-form">
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" id="cms-bar-enabled" checked style="width:auto;" />
-                                            <span>Show Top Announcement Strip on Storefront</span>
-                                        </label>
-                                    </div>
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label for="cms-bar-text">Scrolling Text</label>
-                                        <input id="cms-bar-text" type="text" value="Free Shipping For Orders Above Rs.2000" required />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-bar-bg">Background Color</label>
-                                        <input id="cms-bar-bg" type="color" value="#1f7a24" style="height:42px; padding:2px;" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-bar-color">Text Color</label>
-                                        <input id="cms-bar-color" type="color" value="#ffffff" style="height:42px; padding:2px;" />
-                                    </div>
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label for="cms-bar-bg-file">Optional Background Banner Image (Auto-converted to .webp)</label>
-                                        <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px; border:1.5px dashed #7BC142; border-radius:8px; background:#fdfdfd;">
-                                            <input type="file" id="cms-bar-bg-file" accept="image/*" style="flex:1; min-width:200px;" />
-                                            <input type="text" id="cms-bar-bg-image" placeholder="e.g. /banners/promo.webp (leave blank for solid color)" style="flex:1; min-width:220px;" />
-                                            <button type="button" id="cms-bar-clear-bg" class="btn-secondary" style="padding:8px 14px; border:none; border-radius:6px; cursor:pointer;">Clear Image</button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <button type="submit" class="btn-primary-log2">Save Announcement Bar</button>
-                            </form>
-                        </div>
-
-                        <div class="admin-section" style="margin-bottom:24px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-                                <h3 style="margin:0;">Homepage Hero Slider Banners</h3>
-                                <button type="button" id="cms-add-slide-btn" class="btn-edit" style="border:none; padding:10px 16px;">+ Add New Slide</button>
-                            </div>
-                            <div id="cms-hero-slides-list"></div>
-                            <button type="button" id="cms-save-slides-btn" class="btn-primary-log2">Save Hero Slider Banners</button>
-                        </div>
-
-                        <div class="admin-section">
-                            <h3 style="margin-bottom:14px;">Store Contact, Shipping &amp; Hakeem Details</h3>
-                            <form id="cms-store-config-form">
-                                <div class="admin-product-form">
-                                    <div class="form-group">
-                                        <label for="cms-store-name">Store Name</label>
-                                        <input id="cms-store-name" type="text" value="Mubarak Pansar" required />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-store-phone">Phone / WhatsApp</label>
-                                        <input id="cms-store-phone" type="text" value="+92-345-2233930" required />
-                                    </div>
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label for="cms-store-address">Store Street Address</label>
-                                        <input id="cms-store-address" type="text" required />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-store-hours">Store Opening Hours</label>
-                                        <input id="cms-store-hours" type="text" value="Mon–Sat, 12:00 PM – 9:00 PM" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-consultation-hours">Hakeem Consultation Hours</label>
-                                        <input id="cms-consultation-hours" type="text" value="Mon–Sat: 6 PM - 9 PM" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-hakeem-name">Hakeem Name</label>
-                                        <input id="cms-hakeem-name" type="text" value="Hakeem Syed Asim Ali" />
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="cms-hakeem-title">Hakeem Title / Credential</label>
-                                        <input id="cms-hakeem-title" type="text" value="Lecturer, Faculty of Eastern Medicine" />
-                                    </div>
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label for="cms-tooltip-text">Floating Consultation Popup Text</label>
-                                        <input id="cms-tooltip-text" type="text" />
-                                    </div>
-                                    <div class="form-group" style="grid-column:1 / -1;">
-                                        <label for="cms-shipping-note">Checkout COD &amp; Shipping Note</label>
-                                        <input id="cms-shipping-note" type="text" />
-                                    </div>
-                                </div>
-                                <button type="submit" class="btn-primary-log2">Save Store Details</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
         <div class="page hidden" id="contact-page">
             <div class="page-header">
                 <div class="container">
@@ -917,8 +662,165 @@
                         </div>
                         <div class="contact-info-box">
                             <h3>Orders &amp; Social Channels</h3>
-                            <p>Cash on Delivery available across Pakistan. Free shipping on orders above Rs. 2,000.</p>
+                            <p>Cash on Delivery available across Pakistan. Rs. 200 shipping below Rs. 2,000; free shipping above Rs. 2,000.</p>
                             <p><a href="https://www.facebook.com/profile.php?id=100089355260379" target="_blank" rel="noopener noreferrer">Facebook</a> | <a href="https://www.instagram.com/mubarakpansar/" target="_blank" rel="noopener noreferrer">Instagram</a></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="page hidden" id="shipping-policy-page">
+            <div class="page-header">
+                <div class="container">
+                    <h2>Shipping Policy</h2>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container">
+                    <div class="policy-container">
+                        <p class="policy-updated">Last updated: November 2026 | Mubarak Pansar Karachi</p>
+                        <div class="policy-section">
+                            <h3>1. Delivery Coverage</h3>
+                            <p>Mubarak Pansar ships nationwide across Pakistan from our Karachi store at Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi 75300.</p>
+                        </div>
+                        <div class="policy-section">
+                            <h3>2. Shipping Charges</h3>
+                            <ul>
+                                <li><strong>Free Shipping:</strong> Orders with a subtotal of <strong>Rs. 2,000 or more</strong> qualify for free Cash on Delivery shipping anywhere in Pakistan.</li>
+                                <li><strong>Standard Delivery Fee:</strong> Orders below Rs. 2,000 carry a flat shipping fee of <strong>Rs. 200</strong>.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>3. Order Processing &amp; Dispatch</h3>
+                            <ul>
+                                <li>Orders are confirmed by phone or WhatsApp and packed during store hours (Monday – Saturday, 12:00 PM – 9:00 PM PKT).</li>
+                                <li>Standard orders and cold-pressed or essential oils are dispatched within 1–2 business days; Custom Herbal Formulas may require 1 additional business day for fresh preparation and compounding.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>4. Estimated Delivery Time &amp; Payment</h3>
+                            <ul>
+                                <li><strong>Karachi:</strong> 1–2 working days after confirmation.</li>
+                                <li><strong>Other Cities in Pakistan:</strong> 3–5 working days depending on courier coverage.</li>
+                                <li>Orders are currently fulfilled via <strong>Cash on Delivery (COD)</strong>. Please ensure your phone number and full street address are accurate so the rider can reach you without delay.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>5. Shipping Support</h3>
+                            <p>For delivery updates or address changes prior to dispatch, call or WhatsApp <a href="tel:+923452233930">+92-345-2233930</a> or visit our <a href="/contact" data-route="/contact">Contact Us</a> page.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="page hidden" id="returns-policy-page">
+            <div class="page-header">
+                <div class="container">
+                    <h2>Returns &amp; Refund Policy</h2>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container">
+                    <div class="policy-container">
+                        <p class="policy-updated">Last updated: November 2026 | Mubarak Pansar Karachi</p>
+                        <div class="policy-section">
+                            <h3>1. Return &amp; Replacement Eligibility</h3>
+                            <p>Customer satisfaction and product purity are important to us. You may request a return, replacement, or refund within <strong>7 days of delivery</strong> if:</p>
+                            <ul>
+                                <li>You received a wrong item or incorrect bottle size/weight.</li>
+                                <li>The product arrived damaged, leaking, or with a broken seal during transit.</li>
+                                <li>The product is expired or visibly defective upon opening.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>2. Non-Returnable Items</h3>
+                            <ul>
+                                <li><strong>Custom Herbal Formulas:</strong> Tailor-made herbal powders or solid blends compounded specifically to your chosen ingredients and gram weights cannot be returned unless damaged or wrongly packed.</li>
+                                <li><strong>Opened or Used Products:</strong> For hygiene and food/botanical safety, opened honey jars, unsealed oil bottles, raw herbs, dry fruits, or supplements that have been partially consumed cannot be returned unless defective.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>3. How to Request a Return or Exchange</h3>
+                            <ol style="padding-left:20px; color:#444; line-height:1.7;">
+                                <li>Contact us within 7 days of receiving your parcel via Phone / WhatsApp at <a href="tel:+923452233930">+92-345-2233930</a> with your Order ID, name, and clear photos/video of the issue.</li>
+                                <li>Once approved by our team during store hours (Mon–Sat, 12:00 PM – 9:00 PM), return instructions will be shared or a replacement dispatch arranged.</li>
+                            </ol>
+                        </div>
+                        <div class="policy-section">
+                            <h3>4. Refund Processing</h3>
+                            <p>Approved refunds for Cash on Delivery orders are issued via bank transfer / mobile wallet (Easypaisa / JazzCash) or store replacement within <strong>5–7 business days</strong> after the returned parcel is received and inspected at our Gulshan-e-Iqbal, Karachi store.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="page hidden" id="privacy-policy-page">
+            <div class="page-header">
+                <div class="container">
+                    <h2>Privacy Policy</h2>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container">
+                    <div class="policy-container">
+                        <p class="policy-updated">Last updated: November 2026 | Mubarak Pansar Karachi</p>
+                        <div class="policy-section">
+                            <h3>1. Information We Collect</h3>
+                            <p>When you browse, place an order, create an account, or book an appointment on Mubarak Pansar (<strong>mubarakpansar.store</strong>), we collect only the information needed to fulfill your request:</p>
+                            <ul>
+                                <li><strong>Order Details:</strong> Full name, phone number, delivery address, optional email address, and items ordered.</li>
+                                <li><strong>Consultation Appointments:</strong> Name, contact details, preferred appointment date/time, and health concern notes submitted for Hakeem consultation.</li>
+                                <li><strong>Account Information:</strong> Name and email address if you choose to register a customer account.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>2. How We Use Your Information</h3>
+                            <ul>
+                                <li>To confirm, prepare, and deliver your orders via Cash on Delivery.</li>
+                                <li>To schedule and manage herbal consultations with Hakeem Syed Asim Ali.</li>
+                                <li>To provide customer support regarding shipments, returns, or product inquiries.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>3. Cookies, Local Storage &amp; Analytics</h3>
+                            <p>We use browser local storage to remember your shopping cart and session state, essential HttpOnly cookies for authenticated sessions, and Google Tag Manager analytics to understand aggregated site performance. We never sell or rent your personal contact information to third parties.</p>
+                        </div>
+                        <div class="policy-section">
+                            <h3>4. Data Protection &amp; Your Rights</h3>
+                            <p>Access to customer order records and consultation bookings is restricted to authorized store administrators. You may request correction or deletion of your order or appointment contact details at any time by calling or messaging <a href="tel:+923452233930">+92-345-2233930</a>.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="page hidden" id="terms-page">
+            <div class="page-header">
+                <div class="container">
+                    <h2>Terms &amp; Conditions</h2>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container">
+                    <div class="policy-container">
+                        <p class="policy-updated">Last updated: November 2026 | Mubarak Pansar Karachi</p>
+                        <div class="policy-section">
+                            <h3>1. Acceptance of Terms</h3>
+                            <p>By accessing or placing an order through <strong>mubarakpansar.store</strong>, you agree to these Terms &amp; Conditions along with our <a href="/shipping-policy" data-route="/shipping-policy">Shipping Policy</a>, <a href="/returns-policy" data-route="/returns-policy">Returns &amp; Refund Policy</a>, and <a href="/privacy-policy" data-route="/privacy-policy">Privacy Policy</a>.</p>
+                        </div>
+                        <div class="policy-section">
+                            <h3>2. Products, Pricing &amp; Order Acceptance</h3>
+                            <ul>
+                                <li>All prices are listed in Pakistani Rupees (PKR). Final item pricing, Custom Herbal Formula totals, and shipping fees (free above Rs. 2,000; Rs. 200 below Rs. 2,000) are calculated and verified by the server at checkout.</li>
+                                <li>We reserve the right to contact customers by phone or WhatsApp to confirm Cash on Delivery orders before dispatch, or to cancel orders with invalid contact details or out-of-stock ingredients.</li>
+                            </ul>
+                        </div>
+                        <div class="policy-section">
+                            <h3>3. Herbal &amp; Consultation Disclaimer</h3>
+                            <p>Raw herbs, honey, seeds, cold-pressed oils, essential oils, herbal supplements, and custom formulas sold at Mubarak Pansar are traditional pansari and botanical products intended for general wellness and culinary/traditional use. Online consultations and product descriptions do not replace emergency or specialist medical care—please consult a qualified physician if you are pregnant, nursing, taking prescription medication, or managing a serious health condition.</p>
+                        </div>
+                        <div class="policy-section">
+                            <h3>4. Store Contact &amp; Governing Law</h3>
+                            <p>These terms are governed by the laws of Pakistan. For any questions, reach us at Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi 75300, or call <a href="tel:+923452233930">+92-345-2233930</a>.</p>
                         </div>
                     </div>
                 </div>
@@ -926,88 +828,6 @@
         </div>
     </main>
 
-    <div class="modal-overlay hidden" id="edit-product-modal">
-        <div class="modal-content">
-            <form id="edit-product-form">
-                <h3>Edit Product</h3>
-                <input type="hidden" id="edit-product-id">
-                <div class="form-group">
-                    <label for="edit-product-name">Product Name</label>
-                    <input id="edit-product-name" type="text" required>
-                </div>
-                <div class="form-group">
-                    <label for="edit-product-price">Original Price (PKR)</label>
-                    <input id="edit-product-price" type="number" required>
-                </div>
-                <div class="form-group">
-                    <label for="edit-product-weight">Weight (grams)</label>
-                    <input id="edit-product-weight" type="number" min="1" required>
-                </div>
-                <div class="form-group">
-                    <label for="edit-product-category">Category</label>
-                    <select id="edit-product-category" required>
-                         <option value="dry-fruits">Dry Fruits</option>
-                         <option value="herbal-tea">Herbal Tea</option>
-                         <option value="honey">Honey</option>
-                         <option value="seeds">Seeds</option>
-                         <option value="supplements">Supplements</option>
-                         <option value="custom-formula">Custom Formula</option>
-                         <option value="cold-pressed-oil">Cold Pressed Oil</option>
-                         <option value="essential-oils">Essential Oils</option>
-                         <option value="herbs">Herbs</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="edit-product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
-                        <span>Product Image (Upload File - Auto WebP)</span>
-                        <span style="font-size: 11px; font-weight: normal; color: #7BC142;">Auto-optimized</span>
-                    </label>
-                    <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #fdfdfd; padding: 10px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 4px;">
-                        <div style="flex: 1; min-width: 180px;">
-                            <input type="file" id="edit-product-image-file" accept="image/*" style="display: block; margin-bottom: 6px; font-size: 13px; width: 100%;">
-                            <input id="edit-product-image-filename" placeholder="e.g., my-image.webp" type="text" required style="width: 100%; font-size: 13px;">
-                        </div>
-                        <div id="edit-product-image-preview-box" style="width: 65px; height: 65px; border-radius: 8px; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; background: #fff; overflow: hidden; flex-shrink: 0;">
-                            <span id="edit-product-image-preview-text" style="font-size: 10px; color: #999; text-align: center;">Preview</span>
-                            <img id="edit-product-image-preview-img" src="" alt="Preview" style="display: none; width: 100%; height: 100%; object-fit: cover;">
-                        </div>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label for="edit-product-description">Description</label>
-                    <textarea id="edit-product-description" rows="4" required></textarea>
-                </div>
-                <div class="form-group hidden" id="edit-oil-variants-section" style="background: #fdfdfd; padding: 14px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-bottom: 15px;">
-                    <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml & Prices)</label>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
-                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-1" style="font-size: 12px; font-weight: 600;">Size 1</label>
-                            <input type="text" id="edit-variant-size-1" value="30ml" style="margin-bottom: 4px; width: 100%;">
-                            <label for="edit-variant-price-1" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-1" style="width: 100%;">
-                        </div>
-                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-2" style="font-size: 12px; font-weight: 600;">Size 2</label>
-                            <input type="text" id="edit-variant-size-2" value="60ml" style="margin-bottom: 4px; width: 100%;">
-                            <label for="edit-variant-price-2" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-2" style="width: 100%;">
-                        </div>
-                        <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-3" style="font-size: 12px; font-weight: 600;">Size 3</label>
-                            <input type="text" id="edit-variant-size-3" value="120ml" style="margin-bottom: 4px; width: 100%;">
-                            <label for="edit-variant-price-3" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-3" style="width: 100%;">
-                        </div>
-                    </div>
-                </div>
-                <div class="form-buttons">
-                    <button type="submit" class="btn-primary">Save Changes</button>
-                    <button type="button" class="btn btn-secondary" id="edit-modal-close-btn">Cancel</button>
-                </div>
-            </form>
-        </div>
-    </div>
-    
     <footer class="footer">
         <div class="container">
             <div class="footer-grid">
@@ -1038,14 +858,23 @@
                         <li><a href="/contact" data-route="/contact">Contact Us</a></li>
                     </ul>
                 </div>
+                <div class="footer-col">
+                    <h3>Policies</h3>
+                    <ul>
+                        <li><a href="/shipping-policy" data-route="/shipping-policy">Shipping Policy</a></li>
+                        <li><a href="/returns-policy" data-route="/returns-policy">Returns &amp; Refund Policy</a></li>
+                        <li><a href="/privacy-policy" data-route="/privacy-policy">Privacy Policy</a></li>
+                        <li><a href="/terms" data-route="/terms">Terms &amp; Conditions</a></li>
+                    </ul>
+                </div>
             </div>
             <div class="footer-bottom">
-                <p>© 2026 Mubarak Pansar. All rights reserved. | Online Pansar Store in Karachi, Pakistan</p>
+                <p>© 2026 Mubarak Pansar. All rights reserved. | <a href="/privacy-policy" data-route="/privacy-policy" style="color:#d0d0d0;">Privacy</a> · <a href="/terms" data-route="/terms" style="color:#d0d0d0;">Terms</a> · <a href="/shipping-policy" data-route="/shipping-policy" style="color:#d0d0d0;">Shipping</a> · <a href="/returns-policy" data-route="/returns-policy" style="color:#d0d0d0;">Returns</a></p>
             </div>
         </div>
     </footer>
     
-    <script type="module" src="/script.js?v=2.7.0"></script>
+    <script type="module" src="/script.js?v=2.10.0"></script>
 </body>
 
 </html>

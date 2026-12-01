@@ -26,7 +26,7 @@ if (!fs.existsSync(WRITE_DATA_DIR)) {
   }
 }
 
-const DISCOUNT_RATE = 0.07;
+const DISCOUNT_RATE = 0;
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || '';
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || '';
 const pendingBlobWrites = new Set();
@@ -130,17 +130,17 @@ const DEFAULT_CATEGORIES = [
 const DEFAULT_SETTINGS = {
   discountCampaign: {
     active: false,
-    name: 'Standard Store Discount',
+    name: 'Standard Store Pricing',
     scope: 'all', // 'all' | 'category' | 'products'
     targetCategory: '',
     targetProductIds: [],
     markupPercent: 0,
-    discountPercent: 7,
+    discountPercent: 0,
     updatedAt: null
   },
   announcementBar: {
     enabled: true,
-    text: 'Free Shipping For Orders Above Rs.2000',
+    text: 'Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000',
     backgroundColor: '#1f7a24',
     textColor: '#ffffff',
     backgroundImage: ''
@@ -181,7 +181,7 @@ const DEFAULT_SETTINGS = {
     storeHours: 'Mon–Sat, 12:00 PM – 9:00 PM',
     consultationHours: 'Mon–Sat: 6 PM - 9 PM',
     freeShippingThreshold: 2000,
-    shippingNote: 'You will pay in cash when your order is delivered. Free shipping applies on orders above Rs. 2,000.',
+    shippingNote: 'Pay in cash on delivery. Shipping is Rs. 200 for orders below Rs. 2,000 and free on orders Rs. 2,000 and above.',
     hakeemName: 'Hakeem Syed Asim Ali',
     hakeemTitle: 'Lecturer, Faculty of Eastern Medicine',
     showFloatingAppointmentBtn: true,
@@ -1036,7 +1036,7 @@ export class DataStore {
     this.normalizeAllProducts();
     writeJsonFile('products_cache.json', this.products);
     trackPendingWrite(this.saveStoreMetaToFirestore({ settingsChanged: true }).catch(() => {}));
-    this.logActivity('DISCOUNT_CAMPAIGN_RESET', 'Reset all products to default 0% markup and 7% discount', performedBy);
+    this.logActivity('DISCOUNT_CAMPAIGN_RESET', 'Reset all products to standard pricing (0% markup and 0% discount)', performedBy);
     return this.settings.discountCampaign;
   }
 

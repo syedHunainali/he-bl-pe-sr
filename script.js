@@ -1,5 +1,44 @@
 // --- CONSTANTS ---
-const DISCOUNT_RATE = 0.07;
+const DISCOUNT_RATE = 0;
+let activePageId = 'home';
+let activeDetailProduct = null;
+
+function getWhatsAppDigits() {
+    const rawPhone = storeSettings?.storeConfig?.phone || '+92-345-2233930';
+    const digits = String(rawPhone).replace(/[^\d]/g, '');
+    return digits.startsWith('0') ? `92${digits.slice(1)}` : (digits || '923452233930');
+}
+
+function updateWhatsAppFloatingButton(pageId = activePageId, productOverride = null) {
+    const waBtn = document.getElementById('floating-whatsapp-btn');
+    if (!waBtn) return;
+
+    const waNumber = getWhatsAppDigits();
+    let msg = 'Assalam-o-Alaikum Mubarak Pansar, I would like to place an order. Please guide me.';
+
+    if (pageId === 'product-detail') {
+        const detailEl = document.querySelector('#product-detail-page .product-detail-container');
+        const product = productOverride || activeDetailProduct;
+        if (product || detailEl) {
+            const pName = product?.name || detailEl?.querySelector('h1')?.textContent?.trim() || 'Product';
+            const selSize = detailEl?.dataset.selectedSize || '';
+            const qty = Math.max(1, parseInt(detailEl?.querySelector('.quantity-input')?.value || '1', 10));
+            const unitPrice = parseFloat(detailEl?.dataset.selectedSalePrice || product?.salePrice || 0);
+            const sizePart = selSize ? ` (${selSize})` : '';
+            const pricePart = unitPrice > 0 ? ` - Rs.${(unitPrice * qty).toFixed(2)}` : '';
+            msg = `Assalam-o-Alaikum Mubarak Pansar, I want to order: ${pName}${sizePart} x${qty}${pricePart}. Link: ${window.location.href}`;
+        }
+    } else if ((pageId === 'cart' || pageId === 'checkout') && Array.isArray(cart) && cart.length > 0) {
+        const subtotal = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
+        const shipping = subtotal >= 2000 ? 0 : 200;
+        const total = subtotal + shipping;
+        const lines = cart.slice(0, 6).map(item => `- ${item.name} x${item.quantity} (Rs.${(item.salePrice * item.quantity).toFixed(2)})`).join('\n');
+        const moreText = cart.length > 6 ? `\n...and ${cart.length - 6} more item(s)` : '';
+        msg = `Assalam-o-Alaikum Mubarak Pansar, I would like to order:\n${lines}${moreText}\nSubtotal: Rs.${subtotal.toFixed(2)}\nShipping: ${shipping === 0 ? 'Free' : `Rs.${shipping.toFixed(2)}`}\nTotal: Rs.${total.toFixed(2)}`;
+    }
+
+    waBtn.href = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
+}
 
 // --- URL ROUTER ---
 class Router {
@@ -22,8 +61,11 @@ class Router {
             '/book-appointment': () => showPage('appointment'),
             '/appointment': () => showPage('appointment'),
             '/contact': () => showPage('contact'),
+            '/shipping-policy': () => showPage('shipping-policy'),
+            '/returns-policy': () => showPage('returns-policy'),
+            '/privacy-policy': () => showPage('privacy-policy'),
+            '/terms': () => showPage('terms'),
             '/login': () => showPage('login'),
-            '/admin': () => showPage('admin'),
             '/search': () => this.handleSearch()
         };
         
@@ -115,39 +157,17 @@ function authFetch(url, options = {}) {
     if (token) {
         headers['Authorization'] = `Bearer ${token}`;
     }
-    return fetch(url, { ...options, headers });
+    return fetch(url, { credentials: 'same-origin', ...options, headers });
 }
 
-// --- ADMIN SYSTEM ---
-class AdminSystem {
+// --- STOREFRONT CATEGORY & AUTH STATE ---
+class StoreSession {
     constructor() {
-        this.admins = [];
-        this.activityLog = [];
         this.categories = [];
-        this.orders = [];
-        this.appointments = [];
     }
 
     async initialize() {
-        await Promise.allSettled([
-            this.loadCategories(),
-            this.loadAdmins(),
-            this.loadActivityLog(),
-            this.loadOrders(),
-            this.loadAppointments()
-        ]);
-    }
-
-    async loadAdmins() {
-        if (!this.isAdmin()) return;
-        try {
-            const res = await authFetch('/api/admin/admins');
-            if (res.ok) {
-                this.admins = await res.json();
-            }
-        } catch (error) {
-            console.error("Error loading admins:", error);
-        }
+        await this.loadCategories();
     }
 
     async loadCategories() {
@@ -172,134 +192,6 @@ class AdminSystem {
         }
     }
 
-    async loadActivityLog() {
-        if (!this.isAdmin()) return;
-        try {
-            const res = await authFetch('/api/admin/activity');
-            if (res.ok) {
-                this.activityLog = await res.json();
-            }
-        } catch (error) {
-            console.error("Error loading activity log:", error);
-        }
-    }
-
-    async loadOrders() {
-        try {
-            const res = await authFetch('/api/admin/orders');
-            if (res.ok) {
-                this.orders = await res.json();
-                renderOrders(this.orders);
-            } else if (res.status === 401 || res.status === 403) {
-                renderOrders([]);
-            }
-        } catch (error) {
-            console.error("Error loading orders:", error);
-            renderOrders([]);
-        }
-    }
-
-    async loadAppointments() {
-        try {
-            const res = await authFetch('/api/admin/appointments');
-            if (res.ok) {
-                this.appointments = await res.json();
-                renderAppointments(this.appointments);
-            } else if (res.status === 401 || res.status === 403) {
-                renderAppointments([]);
-            }
-        } catch (error) {
-            console.error("Error loading appointments:", error);
-            renderAppointments([]);
-        }
-    }
-
-    async addAdmin(email, name, password) {
-        try {
-            const res = await authFetch('/api/admin/admins', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, name, password })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Failed to add admin');
-            await this.loadAdmins();
-            return data.admin;
-        } catch (error) {
-            console.error("Error adding admin:", error);
-            throw error;
-        }
-    }
-
-    async removeAdmin(adminId) {
-        try {
-            const res = await authFetch(`/api/admin/admins/${adminId}`, { method: 'DELETE' });
-            if (!res.ok) throw new Error('Failed to remove admin');
-            await this.loadAdmins();
-        } catch (error) {
-            console.error("Error removing admin:", error);
-            throw error;
-        }
-    }
-
-    async toggleAdminStatus(adminId, active) {
-        try {
-            const res = await authFetch(`/api/admin/admins/${adminId}/toggle`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ active })
-            });
-            if (!res.ok) throw new Error('Failed to update admin status');
-            await this.loadAdmins();
-        } catch (error) {
-            console.error("Error toggling admin status:", error);
-            throw error;
-        }
-    }
-
-    async addCategory(name, slug) {
-        try {
-            const res = await authFetch('/api/admin/categories', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, slug })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Failed to add category');
-            await this.loadCategories();
-            return data.category;
-        } catch (error) {
-            console.error("Error adding category:", error);
-            throw error;
-        }
-    }
-
-    async deleteCategory(categoryId) {
-        try {
-            const res = await authFetch(`/api/admin/categories/${categoryId}`, { method: 'DELETE' });
-            if (!res.ok) throw new Error('Failed to delete category');
-            await this.loadCategories();
-        } catch (error) {
-            console.error("Error deleting category:", error);
-            throw error;
-        }
-    }
-
-    async assignOrderToAdmin(orderId, adminEmail) {
-        try {
-            const res = await authFetch(`/api/admin/orders/${orderId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ assignedTo: adminEmail })
-            });
-            if (!res.ok) throw new Error('Failed to assign order');
-            await this.loadOrders();
-        } catch (error) {
-            console.error("Error assigning order:", error);
-            throw error;
-        }
-    }
-
     isSuperAdmin() {
         return currentUser && currentUser.role === 'superadmin';
     }
@@ -309,7 +201,7 @@ class AdminSystem {
     }
 }
 
-const adminSystem = new AdminSystem();
+const adminSystem = new StoreSession();
 
 // --- STATE MANAGEMENT ---
 let allProducts = [];
@@ -427,13 +319,15 @@ function syncSingleH1(activePageId) {
 }
 
 window.showPage = function(pageId) {
+    activePageId = pageId;
+    if (pageId !== 'product-detail') activeDetailProduct = null;
     requestAnimationFrame(() => {
         elements.pages.forEach(page => page.classList.add('hidden'));
         const targetPage = document.getElementById(pageId + '-page');
         if (targetPage) {
             targetPage.classList.remove('hidden');
             syncSingleH1(pageId);
-            if (!['cart', 'checkout', 'product-detail', 'order-success', 'login', 'admin', 'search-results', 'appointment', 'contact'].includes(pageId)) {
+            if (!['cart', 'checkout', 'product-detail', 'order-success', 'login', 'admin', 'search-results', 'appointment', 'contact', 'shipping-policy', 'returns-policy', 'privacy-policy', 'terms'].includes(pageId)) {
                 lastViewedCategory = pageId;
             }
         }
@@ -442,12 +336,9 @@ window.showPage = function(pageId) {
         if (pageId === 'home') ensureHomeRendered();
         if (document.getElementById(`${pageId}-grid`)) ensureCategoryRendered(pageId);
         if (pageId === 'checkout') renderCheckoutPage();
-        if (pageId === 'admin') {
-            renderAdminProductsList();
-            renderAdminPanel();
-        }
         if (pageId === 'appointment') setMinimumAppointmentDate();
-        
+        updateWhatsAppFloatingButton(pageId);
+
         closeMobileSearch();
         closeMobileMenu();
     });
@@ -493,8 +384,8 @@ function renderProducts(productsToRender, containerId, append = false) {
 
         if (p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0) {
             const firstVariant = p.variants[0];
-            initialSalePrice = firstVariant.salePrice || (firstVariant.originalPrice * (1 - DISCOUNT_RATE));
-            initialOrigPrice = firstVariant.originalPrice;
+            initialSalePrice = Number(firstVariant.salePrice ?? firstVariant.originalPrice ?? firstVariant.basePrice ?? 0);
+            initialOrigPrice = Number(firstVariant.originalPrice ?? firstVariant.basePrice ?? initialSalePrice);
             initialSize = firstVariant.size;
 
             productCard.dataset.selectedSize = initialSize;
@@ -508,7 +399,7 @@ function renderProducts(productsToRender, containerId, append = false) {
                                 data-product-id="${p.id}"
                                 data-size="${v.size}" 
                                 data-orig-price="${v.originalPrice}" 
-                                data-sale-price="${v.salePrice || (v.originalPrice * (1 - DISCOUNT_RATE))}">
+                                data-sale-price="${v.salePrice ?? v.originalPrice}">
                             ${v.size}
                         </button>
                     `).join('')}
@@ -516,8 +407,10 @@ function renderProducts(productsToRender, containerId, append = false) {
             `;
         }
 
-        const discPct = Math.round(Number(p.discountPercent ?? (DISCOUNT_RATE * 100)));
+        const hasRealDiscount = initialSalePrice > 0 && initialOrigPrice > initialSalePrice;
+        const discPct = hasRealDiscount ? Math.round(Number(p.discountPercent ?? ((initialOrigPrice - initialSalePrice) / initialOrigPrice * 100))) : 0;
         const badgeHtml = discPct > 0 ? `<div class="discount-badge">${discPct}% OFF</div>` : '';
+        const origPriceHtml = hasRealDiscount ? `<span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>` : '';
 
         productCard.innerHTML = `
             <div class="product-image">
@@ -533,7 +426,7 @@ function renderProducts(productsToRender, containerId, append = false) {
 
                 <div class="product-price">
                     <span class="price-sale">Rs.${initialSalePrice.toFixed(2)}</span>
-                    <span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>
+                    ${origPriceHtml}
                 </div>
                 <div class="quantity-controls" data-product-id="${p.id}">
                     <button class="quantity-btn">-</button>
@@ -552,22 +445,24 @@ function renderProducts(productsToRender, containerId, append = false) {
 
 function renderProductDetailPage(product) {
     if (!product) {
+        activeDetailProduct = null;
         elements.productDetailContentEl.innerHTML = '<p>Product not found.</p>';
         return;
     }
-    
+
+    activeDetailProduct = product;
     const weightDisplay = product.weight ? `<span class="product-weight">(${product.weight}g)</span>` : '';
     
     // Oil 3-Size Variants for Detail Page
     let variantSelectorHtml = '';
-    let initialSalePrice = product.salePrice;
-    let initialOrigPrice = product.originalPrice;
+    let initialSalePrice = Number(product.salePrice ?? product.price ?? 0);
+    let initialOrigPrice = Number(product.originalPrice ?? product.price ?? initialSalePrice);
     let initialSize = '';
 
     if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
         const firstVariant = product.variants[0];
-        initialSalePrice = firstVariant.salePrice || (firstVariant.originalPrice * (1 - DISCOUNT_RATE));
-        initialOrigPrice = firstVariant.originalPrice;
+        initialSalePrice = Number(firstVariant.salePrice ?? firstVariant.originalPrice ?? firstVariant.basePrice ?? 0);
+        initialOrigPrice = Number(firstVariant.originalPrice ?? firstVariant.basePrice ?? initialSalePrice);
         initialSize = firstVariant.size;
 
         variantSelectorHtml = `
@@ -579,7 +474,7 @@ function renderProductDetailPage(product) {
                                 data-product-id="${product.id}"
                                 data-size="${v.size}" 
                                 data-orig-price="${v.originalPrice}" 
-                                data-sale-price="${v.salePrice || (v.originalPrice * (1 - DISCOUNT_RATE))}">
+                                data-sale-price="${v.salePrice ?? v.originalPrice}">
                             ${v.size}
                         </button>
                     `).join('')}
@@ -587,6 +482,9 @@ function renderProductDetailPage(product) {
             </div>
         `;
     }
+
+    const hasRealDiscount = initialSalePrice > 0 && initialOrigPrice > initialSalePrice;
+    const origPriceHtml = hasRealDiscount ? `<span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>` : '';
 
     elements.productDetailContentEl.innerHTML = `
         <a href="/${product.category}" data-route="/${product.category}" class="back-link">&larr; Back to ${product.category.replace(/-/g, ' ')}</a>
@@ -604,9 +502,10 @@ function renderProductDetailPage(product) {
 
                 <div class="product-price">
                      <span class="price-sale">Rs.${initialSalePrice.toFixed(2)}</span>
-                     <span class="price-original">Rs.${initialOrigPrice.toFixed(2)}</span>
+                     ${origPriceHtml}
                 </div>
                 <p><strong>Availability:</strong> In Stock</p>
+                <p class="product-shipping-note"><strong>Shipping:</strong> Rs. 200 on orders below Rs. 2,000 &bull; Free shipping on orders Rs. 2,000+</p>
                 <p>${product.description || 'No description available.'}</p>
                 <div class="quantity-controls" data-product-id="${product.id}">
                     <button class="quantity-btn">-</button>
@@ -617,6 +516,7 @@ function renderProductDetailPage(product) {
             </div>
         </div>
     `;
+    updateWhatsAppFloatingButton('product-detail', product);
 }
 
 // Update navigation links to use clean router
@@ -655,340 +555,6 @@ const handleSearch = debounce(() => {
     }
 }, 300);
 
-// Render Admin Panel
-async function renderAdminPanel() {
-    if (!currentUser || !adminSystem.isAdmin()) {
-        showAlert("Please log in as an administrator.");
-        router.navigate('/login');
-        return;
-    }
-    
-    const isSuperAdmin = adminSystem.isSuperAdmin();
-    const adminTabsContainer = document.querySelector('.admin-tabs');
-    if (adminTabsContainer) {
-        if (isSuperAdmin) {
-            adminTabsContainer.innerHTML = `
-                <div class="admin-tab active" data-tab="orders" onclick="showAdminContent('orders')">Orders</div>
-                <div class="admin-tab" data-tab="appointments" onclick="showAdminContent('appointments')">Appointments</div>
-                <div class="admin-tab" data-tab="products" onclick="showAdminContent('products')">Add Product</div>
-                <div class="admin-tab" data-tab="manage" onclick="showAdminContent('manage')">Manage Products</div>
-                <div class="admin-tab" data-tab="discounts" onclick="showAdminContent('discounts')">Discounts &amp; Sales</div>
-                <div class="admin-tab" data-tab="cms" onclick="showAdminContent('cms')">Banners &amp; Store CMS</div>
-                <div class="admin-tab" data-tab="admins" onclick="showAdminContent('admins')">Manage Admins</div>
-                <div class="admin-tab" data-tab="categories" onclick="showAdminContent('categories')">Manage Categories</div>
-                <div class="admin-tab" data-tab="activity" onclick="showAdminContent('activity')">Activity Log</div>
-            `;
-        } else {
-            adminTabsContainer.innerHTML = `
-                <div class="admin-tab active" data-tab="orders" onclick="showAdminContent('orders')">Orders</div>
-                <div class="admin-tab" data-tab="appointments" onclick="showAdminContent('appointments')">Appointments</div>
-                <div class="admin-tab" data-tab="products" onclick="showAdminContent('products')">Add Product</div>
-                <div class="admin-tab" data-tab="manage" onclick="showAdminContent('manage')">Manage Products</div>
-                <div class="admin-tab" data-tab="discounts" onclick="showAdminContent('discounts')">Discounts &amp; Sales</div>
-                <div class="admin-tab" data-tab="cms" onclick="showAdminContent('cms')">Banners &amp; Store CMS</div>
-            `;
-        }
-    }
-    
-    showAdminContent('orders');
-}
-
-window.showAdminContent = function(contentType) {
-    document.querySelectorAll('.admin-content').forEach(el => el.classList.add('hidden'));
-    const targetContent = document.getElementById(`admin-${contentType}-content`);
-    if (targetContent) {
-        targetContent.classList.remove('hidden');
-    }
-    
-    document.querySelectorAll('.admin-tab').forEach(el => el.classList.remove('active'));
-    document.querySelectorAll('.admin-tab').forEach(tab => {
-        if (tab.dataset.tab === contentType || tab.getAttribute('onclick')?.includes(contentType)) {
-            tab.classList.add('active');
-        }
-    });
-
-    if (contentType === 'manage') {
-        const searchInput = document.getElementById('admin-product-search');
-        renderAdminProductsList(searchInput ? searchInput.value : '');
-    } else if (contentType === 'discounts') {
-        renderDiscountCampaignPanel();
-    } else if (contentType === 'cms') {
-        renderStoreCmsPanel();
-    } else if (contentType === 'admins') {
-        renderAdminManagement();
-    } else if (contentType === 'categories') {
-        renderCategoryManagement();
-    } else if (contentType === 'activity') {
-        renderActivityLog();
-    } else if (contentType === 'orders') {
-        adminSystem.loadOrders();
-    } else if (contentType === 'appointments') {
-        adminSystem.loadAppointments();
-    }
-};
-
-function renderAdminManagement() {
-    let container = document.getElementById('admin-admins-content');
-    if (!container) {
-        const panel = document.querySelector('.admin-panel');
-        container = document.createElement('div');
-        container.className = 'admin-content hidden';
-        container.id = 'admin-admins-content';
-        panel.appendChild(container);
-    }
-
-    container.innerHTML = `
-        <h3 style="margin-bottom: 20px;">Manage Administrators</h3>
-        <div class="admin-section">
-            <h4>Add New Administrator</h4>
-            <form id="add-admin-form">
-                <div class="form-group">
-                    <label>Admin Name</label>
-                    <input type="text" id="new-admin-name" required>
-                </div>
-                <div class="form-group">
-                    <label>Admin Email</label>
-                    <input type="email" id="new-admin-email" required>
-                </div>
-                <div class="form-group">
-                    <label>Password</label>
-                    <input type="password" id="new-admin-password" required minlength="6">
-                </div>
-                <button type="submit" class="btn-primary">Create Admin</button>
-            </form>
-        </div>
-        <div class="admin-section" style="margin-top: 25px;">
-            <h4>Current Admins (${adminSystem.admins.length}/4)</h4>
-            <div id="admins-list">
-                ${adminSystem.admins.length === 0 ? '<p>No sub-admins configured yet.</p>' : ''}
-                ${adminSystem.admins.map(a => `
-                    <div class="admin-item" style="display:flex; justify-content:space-between; align-items:center; padding:12px; background:#fff; border:1px solid #eee; border-radius:8px; margin-bottom:8px;">
-                        <div>
-                            <strong>${a.name}</strong> (${a.email})
-                            <div style="font-size:12px; color:${a.active ? '#2d6a4f' : '#d90429'};">${a.active ? '● Active' : '○ Deactivated'}</div>
-                        </div>
-                        <div>
-                            <button class="btn-toggle-admin btn-secondary" data-admin-id="${a.id}" data-active="${a.active}">${a.active ? 'Deactivate' : 'Activate'}</button>
-                            <button class="btn-delete" data-admin-id="${a.id}" style="margin-left:8px;">Remove</button>
-                        </div>
-                    </div>
-                `).join('')}
-            </div>
-        </div>
-    `;
-
-    document.getElementById('add-admin-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = document.getElementById('new-admin-name').value;
-        const email = document.getElementById('new-admin-email').value;
-        const password = document.getElementById('new-admin-password').value;
-
-        try {
-            await adminSystem.addAdmin(email, name, password);
-            showAlert('Admin added successfully!');
-            renderAdminManagement();
-        } catch (error) {
-            showAlert(error.message);
-        }
-    });
-}
-
-function renderCategoryManagement() {
-    let container = document.getElementById('admin-categories-content');
-    if (!container) {
-        const panel = document.querySelector('.admin-panel');
-        container = document.createElement('div');
-        container.className = 'admin-content hidden';
-        container.id = 'admin-categories-content';
-        panel.appendChild(container);
-    }
-
-    container.innerHTML = `
-        <h3 style="margin-bottom: 20px;">Manage Categories</h3>
-        <div class="admin-section">
-            <h4>Add New Category</h4>
-            <form id="add-category-form">
-                <div class="form-group">
-                    <label>Category Name</label>
-                    <input type="text" id="new-category-name" required placeholder="e.g. Organic Seeds">
-                </div>
-                <div class="form-group">
-                    <label>Category Slug (URL)</label>
-                    <input type="text" id="new-category-slug" required placeholder="e.g. organic-seeds">
-                </div>
-                <button type="submit" class="btn-primary">Add Category</button>
-            </form>
-        </div>
-        <div class="admin-section" style="margin-top: 25px;">
-            <h4>Active Categories</h4>
-            <div id="categories-list">
-                ${adminSystem.categories.map(cat => `
-                    <div class="category-item" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#fff; border:1px solid #eee; border-radius:6px; margin-bottom:8px;">
-                        <div><strong>${cat.name}</strong> <span style="color:#888; font-size:13px;">(/category/${cat.slug})</span></div>
-                        <button class="btn-delete" data-category-id="${cat.id || cat.slug}">Delete</button>
-                    </div>
-                `).join('')}
-            </div>
-        </div>
-    `;
-
-    document.getElementById('new-category-name')?.addEventListener('input', (e) => {
-        const slugEl = document.getElementById('new-category-slug');
-        if (slugEl) slugEl.value = slugify(e.target.value);
-    });
-
-    document.getElementById('add-category-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = document.getElementById('new-category-name').value;
-        const slug = document.getElementById('new-category-slug').value;
-        try {
-            await adminSystem.addCategory(name, slug);
-            showAlert('Category added successfully!');
-            renderCategoryManagement();
-        } catch (err) {
-            showAlert('Failed to add category.');
-        }
-    });
-}
-
-function renderActivityLog() {
-    let container = document.getElementById('admin-activity-content');
-    if (!container) {
-        const panel = document.querySelector('.admin-panel');
-        container = document.createElement('div');
-        container.className = 'admin-content hidden';
-        container.id = 'admin-activity-content';
-        panel.appendChild(container);
-    }
-
-    container.innerHTML = `
-        <h3 style="margin-bottom: 20px;">System Activity Audit Log</h3>
-        <div class="activity-log" style="max-height: 500px; overflow-y: auto;">
-            ${adminSystem.activityLog.length === 0 ? '<p>No activities recorded yet.</p>' : ''}
-            ${adminSystem.activityLog.map(item => `
-                <div class="activity-item" style="padding:10px; border-bottom:1px solid #eee;">
-                    <strong>${item.action.replace(/_/g, ' ')}</strong> - <span>${item.details}</span>
-                    <div style="font-size:12px; color:#888;">By: ${item.performedBy} | ${new Date(item.date).toLocaleString()}</div>
-                </div>
-            `).join('')}
-        </div>
-    `;
-}
-
-function renderOrders(orders) {
-    const listEl = document.getElementById('orders-list');
-    if (!listEl) return;
-
-    if (!adminSystem.isAdmin()) {
-        listEl.innerHTML = `
-            <div style="padding: 24px; background: #fff8e1; border: 1.5px solid #ffe082; border-radius: 10px; text-align: center; margin: 20px 0;">
-                <h4 style="color: #b45309; margin-bottom: 8px;">Administrator Session Required</h4>
-                <p style="color: #666; margin-bottom: 16px;">Please log in with your administrator account to view previous customer orders.</p>
-                <button onclick="showPage('login')" class="btn-primary" style="display: inline-block; width: auto; padding: 10px 24px; border-radius: 6px; cursor: pointer;">Log In to Admin Panel</button>
-            </div>
-        `;
-        return;
-    }
-
-    if (!orders || orders.length === 0) {
-        listEl.innerHTML = '<p style="padding: 20px 0; color: #888;">No orders received yet.</p>';
-        return;
-    }
-
-    const fragment = createDocumentFragment();
-    orders.forEach(order => {
-        const orderCard = document.createElement('div');
-        orderCard.className = 'order-record';
-        orderCard.style.padding = '16px';
-        orderCard.style.background = '#fff';
-        orderCard.style.border = '1px solid #e0e0e0';
-        orderCard.style.borderRadius = '8px';
-        orderCard.style.marginBottom = '15px';
-
-        const statusClass = order.status || 'pending';
-        const itemsList = (order.items || []).map(i => {
-            const unitPrice = i.salePrice || i.price || 0;
-            const itemQty = i.quantity || 1;
-            return `<li>${i.name} x ${itemQty} (Rs.${(unitPrice * itemQty).toFixed(2)})</li>`;
-        }).join('');
-
-        orderCard.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h4>Order #${order.id}</h4>
-                <span class="appointment-status ${statusClass}" style="text-transform:uppercase; font-size:12px; padding:4px 8px; border-radius:4px; font-weight:bold;">${order.status}</span>
-            </div>
-            <p><strong>Customer:</strong> ${order.customer?.name || 'N/A'} | <strong>Phone:</strong> ${order.customer?.phone || 'N/A'}</p>
-            <p><strong>Address:</strong> ${order.customer?.address || 'N/A'}</p>
-            <p><strong>Payment Method:</strong> ${order.paymentMethod || 'Cash on Delivery'}</p>
-            <p><strong>Items:</strong></p>
-            <ul style="margin-left: 20px; margin-bottom: 10px;">${itemsList || '<li>No items detail available</li>'}</ul>
-            <p><strong>Total:</strong> Rs.${order.total ? order.total.toFixed(2) : '0.00'}</p>
-            <p style="font-size:12px; color:#888;">Placed on: ${new Date(order.date).toLocaleString()}</p>
-            ${order.status !== 'fulfilled' ? `
-                <button class="btn-primary btn-fulfillment" data-order-id="${order.id}" style="width:auto; padding:8px 16px; margin-top:8px;">Mark as Fulfilled</button>
-            ` : '<span style="color:#2d6a4f; font-weight:bold;">Order Completed</span>'}
-        `;
-        fragment.appendChild(orderCard);
-    });
-
-    listEl.innerHTML = '';
-    listEl.appendChild(fragment);
-}
-
-function renderAppointments(appointments) {
-    const listEl = document.getElementById('appointments-list');
-    if (!listEl) return;
-
-    if (!adminSystem.isAdmin()) {
-        listEl.innerHTML = `
-            <div style="padding: 24px; background: #fff8e1; border: 1.5px solid #ffe082; border-radius: 10px; text-align: center; margin: 20px 0;">
-                <h4 style="color: #b45309; margin-bottom: 8px;">Administrator Session Required</h4>
-                <p style="color: #666; margin-bottom: 16px;">Please log in with your administrator account to view consultation bookings.</p>
-                <button onclick="showPage('login')" class="btn-primary" style="display: inline-block; width: auto; padding: 10px 24px; border-radius: 6px; cursor: pointer;">Log In to Admin Panel</button>
-            </div>
-        `;
-        return;
-    }
-
-    if (!appointments || appointments.length === 0) {
-        listEl.innerHTML = '<p style="padding: 20px 0; color: #888;">No appointments booked yet.</p>';
-        return;
-    }
-
-    const fragment = createDocumentFragment();
-    appointments.forEach(apt => {
-        const aptCard = document.createElement('div');
-        aptCard.className = 'appointment-record';
-        aptCard.style.padding = '16px';
-        aptCard.style.background = '#fff';
-        aptCard.style.border = '1px solid #e0e0e0';
-        aptCard.style.borderRadius = '8px';
-        aptCard.style.marginBottom = '15px';
-
-        const status = apt.status || 'pending';
-
-        aptCard.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h4>Appointment: ${apt.name}</h4>
-                <span class="appointment-status ${status}" style="text-transform:uppercase; font-size:12px; padding:4px 8px; border-radius:4px; font-weight:bold;">${status}</span>
-            </div>
-            <p><strong>Date & Time:</strong> ${apt.date} at ${apt.time}</p>
-            <p><strong>Phone:</strong> ${apt.phone} | <strong>Email:</strong> ${apt.email || 'N/A'}</p>
-            ${apt.concern ? `<p><strong>Health Concern:</strong> ${apt.concern}</p>` : ''}
-            <p style="font-size:12px; color:#888;">Booked on: ${new Date(apt.createdAt).toLocaleString()}</p>
-            ${status !== 'completed' ? `
-                <button class="btn-primary btn-fulfillment" data-appointment-id="${apt.id}" data-current-status="${status}" style="width:auto; padding:8px 16px; margin-top:8px;">
-                    ${status === 'pending' ? 'Confirm Appointment' : 'Mark as Completed'}
-                </button>
-            ` : '<span style="color:#2d6a4f; font-weight:bold;">Consultation Completed</span>'}
-        `;
-        fragment.appendChild(aptCard);
-    });
-
-    listEl.innerHTML = '';
-    listEl.appendChild(fragment);
-}
-
 function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -997,163 +563,6 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
-}
-
-function renderAdminProductsList(searchQuery) {
-    const adminProductsListEl = document.getElementById('admin-products-list');
-    if (!adminProductsListEl) return;
-
-    const searchInput = document.getElementById('admin-product-search');
-    const query = (typeof searchQuery === 'string' ? searchQuery : (searchInput?.value || '')).trim().toLowerCase();
-
-    const countEl = document.getElementById('admin-products-count');
-    const clearBtn = document.getElementById('admin-product-search-clear');
-    if (clearBtn && searchInput) {
-        clearBtn.style.display = searchInput.value ? 'block' : 'none';
-    }
-
-    if (allProducts.length === 0) {
-        adminProductsListEl.innerHTML = '<p style="padding: 20px; text-align: center; color: #888;">No products found.</p>';
-        if (countEl) countEl.textContent = '0';
-        return;
-    }
-
-    let productsToRender = allProducts.slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    if (query) {
-        productsToRender = productsToRender.filter(p => {
-            const name = (p.name || '').toLowerCase();
-            const cat = (p.category || '').toLowerCase();
-            const id = (p.id || '').toLowerCase();
-            const desc = (p.description || '').toLowerCase();
-            return name.includes(query) || cat.includes(query) || id.includes(query) || desc.includes(query);
-        });
-    }
-
-    if (countEl) {
-        countEl.textContent = query ? `${productsToRender.length} of ${allProducts.length}` : `${allProducts.length}`;
-    }
-
-    if (productsToRender.length === 0) {
-        adminProductsListEl.innerHTML = `<div style="padding: 30px; text-align: center; color: #888; background: #fafafa; border-radius: 8px; border: 1px dashed #ccc; margin-top: 10px;">
-            <p style="font-size: 16px; margin-bottom: 8px;">No products match "<strong>${escapeHtml(query)}</strong>"</p>
-            <button type="button" onclick="clearAdminProductSearch()" style="padding: 6px 14px; background: #7BC142; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 13px;">Clear Search</button>
-        </div>`;
-        return;
-    }
-
-    const fragment = createDocumentFragment();
-    productsToRender.forEach(product => {
-        const productItem = document.createElement('div');
-        productItem.className = 'admin-product-item';
-        
-        let variantsInfo = '';
-        if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
-            variantsInfo = ` | Sizes: ${product.variants.map(v => `${v.size}: Rs.${v.originalPrice}`).join(', ')}`;
-        }
-
-        const cleanImg = product.image ? (product.image.startsWith('http') || product.image.startsWith('/') ? product.image : `/images/${product.image}`) : '/images/placeholder.webp';
-
-        productItem.innerHTML = `
-            <div class="admin-product-info">
-                <img src="${cleanImg}" alt="${escapeHtml(product.name)}" class="admin-product-thumbnail" onerror="this.onerror=null;this.src='/banners/logo.png';">
-                <div>
-                    <h4>${escapeHtml(product.name)}</h4>
-                    <p>Base Price: Rs.${(product.originalPrice || product.price || 0).toFixed(2)} | Category: ${escapeHtml(product.category)}${variantsInfo}</p>
-                    <p style="font-size:12px; color:#888;">ID: ${escapeHtml(product.id)}</p>
-                </div>
-            </div>
-            <div class="admin-product-actions">
-                <button class="btn-edit" data-product-id="${product.id}">Edit</button>
-                <button class="btn-delete" data-product-id="${product.id}">Delete</button>
-            </div>
-        `;
-        fragment.appendChild(productItem);
-    });
-    
-    adminProductsListEl.innerHTML = '';
-    adminProductsListEl.appendChild(fragment);
-}
-
-window.clearAdminProductSearch = function() {
-    const input = document.getElementById('admin-product-search');
-    if (input) {
-        input.value = '';
-    }
-    const clearBtn = document.getElementById('admin-product-search-clear');
-    if (clearBtn) clearBtn.style.display = 'none';
-    renderAdminProductsList('');
-};
-
-document.addEventListener('input', function(e) {
-    if (e.target && e.target.id === 'admin-product-search') {
-        renderAdminProductsList(e.target.value);
-    }
-});
-
-// Edit Modal
-function openEditModal(product) {
-    document.getElementById('edit-product-id').value = product.id;
-    document.getElementById('edit-product-name').value = product.name;
-    document.getElementById('edit-product-price').value = product.originalPrice;
-    document.getElementById('edit-product-weight').value = product.weight || '';
-    document.getElementById('edit-product-category').value = product.category;
-    document.getElementById('edit-product-description').value = product.description;
-    
-    const filename = product.image ? product.image.split('/').pop() : '';
-    document.getElementById('edit-product-image-filename').value = filename;
-
-    // Populate image preview in Edit Modal
-    const editImgPreview = document.getElementById('edit-product-image-preview-img');
-    const editTextPreview = document.getElementById('edit-product-image-preview-text');
-    if (editImgPreview && product.image) {
-        editImgPreview.src = product.image.startsWith('http') || product.image.startsWith('/') ? product.image : `/${product.image}`;
-        editImgPreview.style.display = 'block';
-        if (editTextPreview) editTextPreview.style.display = 'none';
-    } else if (editTextPreview) {
-        editTextPreview.style.display = 'block';
-        if (editImgPreview) editImgPreview.style.display = 'none';
-    }
-
-    // Oil 3-Size Variants handling in Edit Modal
-    if (elements.editOilVariantsSection) {
-        if (product.category === 'cold-pressed-oil' || product.category === 'essential-oils') {
-            elements.editOilVariantsSection.classList.remove('hidden');
-            const v = product.variants || [];
-            document.getElementById('edit-variant-size-1').value = v[0]?.size || '30ml';
-            document.getElementById('edit-variant-price-1').value = v[0]?.originalPrice || Math.round(product.originalPrice * 0.65);
-            document.getElementById('edit-variant-size-2').value = v[1]?.size || '60ml';
-            document.getElementById('edit-variant-price-2').value = v[1]?.originalPrice || product.originalPrice;
-            document.getElementById('edit-variant-size-3').value = v[2]?.size || '120ml';
-            document.getElementById('edit-variant-price-3').value = v[2]?.originalPrice || Math.round(product.originalPrice * 1.85);
-        } else {
-            elements.editOilVariantsSection.classList.add('hidden');
-        }
-    }
-
-    elements.editProductModalEl.classList.remove('hidden');
-}
-
-// Toggle Oil Variants input in Add Product form based on category
-if (elements.productCategorySelect) {
-    elements.productCategorySelect.addEventListener('change', (e) => {
-        const cat = e.target.value;
-        if (cat === 'cold-pressed-oil' || cat === 'essential-oils') {
-            elements.oilVariantsSection?.classList.remove('hidden');
-        } else {
-            elements.oilVariantsSection?.classList.add('hidden');
-        }
-    });
-}
-
-if (elements.editProductCategorySelect) {
-    elements.editProductCategorySelect.addEventListener('change', (e) => {
-        const cat = e.target.value;
-        if (cat === 'cold-pressed-oil' || cat === 'essential-oils') {
-            elements.editOilVariantsSection?.classList.remove('hidden');
-        } else {
-            elements.editOilVariantsSection?.classList.add('hidden');
-        }
-    });
 }
 
 function updateLoadMoreButton() {
@@ -1222,9 +631,9 @@ function updateAuthControls() {
     const defaultLogin = `<a href="/login" data-route="/login" rel="nofollow">Login</a>`;
 
     if (currentUser) {
-        welcomeMessage = `<span>Welcome, ${currentUser.name}</span>`;
+        welcomeMessage = `<span>Welcome, ${escapeHtml(currentUser.name)}</span>`;
         if (adminSystem.isAdmin()) {
-            welcomeMessage += ` <a href="/admin" data-route="/admin" rel="nofollow">Admin Panel</a>`;
+            welcomeMessage += ` <a href="/admin" rel="nofollow">Admin Panel</a>`;
         }
         welcomeMessage += ` <button type="button" onclick="logout()" style="background:none;border:none;color:green;font-weight:bold;font-size:14px;cursor:pointer;padding:0;">Logout</button>`;
     } else {
@@ -1237,10 +646,11 @@ function updateAuthControls() {
 
 window.logout = async function () {
     try {
-        await fetch('/api/auth/logout', { method: 'POST' });
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch (e) {}
     currentUser = null;
     localStorage.removeItem('currentUser');
+    localStorage.removeItem('admin_token');
     updateAuthControls();
     router.navigate('/');
     showAlert("You have been logged out.");
@@ -1323,17 +733,25 @@ function updateCartDisplay() {
     if (elements.cartTotalHeaderEl) elements.cartTotalHeaderEl.textContent = total.toFixed(2);
     const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
     if (elements.cartItemCountBadgeEl) elements.cartItemCountBadgeEl.textContent = totalItems;
+    if (activePageId === 'cart' || activePageId === 'checkout') {
+        updateWhatsAppFloatingButton(activePageId);
+    }
 }
 
 function renderCartPage() {
     if (!elements.cartViewContainerEl) return;
     
     if (cart.length === 0) {
-        elements.cartViewContainerEl.innerHTML = '<p class="cart-empty-message" style="text-align:center; padding:40px 0; color:#888;">Your cart is currently empty.</p>';
+        elements.cartViewContainerEl.innerHTML = `
+            <p class="cart-empty-message" style="text-align:center; padding:32px 0 14px; color:#666;">Your cart is currently empty.</p>
+            <div class="cart-shipping-banner">Shipping Rate: <strong>Rs. 200</strong> flat delivery on orders below Rs. 2,000 &bull; <strong>Free Shipping</strong> on orders Rs. 2,000 and above.</div>
+        `;
         return;
     }
     
     const total = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
+    const shippingFee = total >= 2000 ? 0 : 200;
+    const remainingForFree = Math.max(0, 2000 - total);
     const cartItemsHtml = cart.map(item => `
         <div class="cart-item">
             <div class="cart-item-details">
@@ -1358,9 +776,14 @@ function renderCartPage() {
             <div class="cart-summary">
                 <h3>Order Summary</h3>
                 <p><span>Subtotal</span> <span>Rs.${total.toFixed(2)}</span></p>
-                <p><span>Shipping</span> <span>${total >= 2000 ? 'Free' : 'Rs.200'}</span></p>
+                <p><span>Shipping</span> <span>${shippingFee === 0 ? 'Free' : `Rs.${shippingFee.toFixed(2)}`}</span></p>
+                <div class="cart-shipping-banner">
+                    ${shippingFee === 0
+                        ? 'You qualify for Free Shipping! (Orders below Rs. 2,000 carry a Rs. 200 shipping fee.)'
+                        : `Orders below Rs. 2,000 carry a flat Rs. 200 shipping fee. Add Rs.${remainingForFree.toFixed(2)} more for Free Shipping.`}
+                </div>
                 <hr>
-                <p class="total"><span>Total</span> <span>Rs.${(total + (total < 2000 ? 200 : 0)).toFixed(2)}</span></p>
+                <p class="total"><span>Total</span> <span>Rs.${(total + shippingFee).toFixed(2)}</span></p>
                 <button class="btn-primary" onclick="navigateTo('/checkout')">Proceed to Checkout</button>
             </div>
         </div>
@@ -1425,18 +848,6 @@ window.showPaymentContent = function (method) {
 
 // --- GLOBAL EVENT DELEGATION ---
 document.addEventListener('click', async function (e) {
-    // 0. Admin Tab switching
-    const adminTab = e.target.closest('.admin-tab');
-    if (adminTab) {
-        const onclickAttr = adminTab.getAttribute('onclick');
-        const match = onclickAttr ? onclickAttr.match(/showAdminContent\('([^']+)'\)/) : null;
-        const targetType = match ? match[1] : adminTab.dataset.tab;
-        if (targetType) {
-            showAdminContent(targetType);
-        }
-        return;
-    }
-
     // 1. Variant size selector button on product cards or detail page
     if (e.target.classList.contains('size-option-btn')) {
         const btn = e.target;
@@ -1459,7 +870,17 @@ document.addEventListener('click', async function (e) {
                 const salePriceEl = card.querySelector('.price-sale');
                 const origPriceEl = card.querySelector('.price-original');
                 if (salePriceEl) salePriceEl.textContent = `Rs.${salePrice.toFixed(2)}`;
-                if (origPriceEl) origPriceEl.textContent = `Rs.${origPrice.toFixed(2)}`;
+                if (origPriceEl) {
+                    if (origPrice > salePrice && salePrice > 0) {
+                        origPriceEl.textContent = `Rs.${origPrice.toFixed(2)}`;
+                        origPriceEl.style.display = '';
+                    } else {
+                        origPriceEl.style.display = 'none';
+                    }
+                }
+                if (card.classList.contains('product-detail-container')) {
+                    updateWhatsAppFloatingButton('product-detail');
+                }
             }
         }
         return;
@@ -1488,6 +909,9 @@ document.addEventListener('click', async function (e) {
             if (e.target.textContent === '+') value++;
             else if (value > 1) value--;
             input.value = value;
+            if (e.target.closest('.product-detail-container')) {
+                updateWhatsAppFloatingButton('product-detail');
+            }
         }
         return;
     }
@@ -1497,117 +921,10 @@ document.addEventListener('click', async function (e) {
         removeFromCart(e.target.dataset.productId);
         return;
     }
-    
-    // 5. Admin delete actions
-    if (e.target.classList.contains('btn-delete')) {
-        if (e.target.dataset.productId) {
-            const prodId = e.target.dataset.productId;
-            showConfirm('Are you sure you want to delete this product?', async () => {
-                try {
-                    const res = await authFetch(`/api/admin/products/${prodId}`, { method: 'DELETE' });
-                    if (res.ok) {
-                        showAlert('Product deleted successfully!');
-                        await initializeStore(true);
-                        showAdminContent('manage');
-                    } else {
-                        showAlert('Failed to delete product.');
-                    }
-                } catch (err) {
-                    showAlert('Failed to delete product.');
-                }
-            });
-        } else if (e.target.dataset.adminId) {
-            showConfirm('Are you sure you want to remove this admin?', async () => {
-                try {
-                    await adminSystem.removeAdmin(e.target.dataset.adminId);
-                    showAlert('Admin removed successfully!');
-                    renderAdminManagement();
-                } catch (error) {
-                    showAlert('Failed to remove admin');
-                }
-            });
-        } else if (e.target.dataset.categoryId) {
-            showConfirm('Are you sure you want to delete this category?', async () => {
-                try {
-                    await adminSystem.deleteCategory(e.target.dataset.categoryId);
-                    showAlert('Category deleted successfully!');
-                    renderCategoryManagement();
-                    await initializeStore(true);
-                } catch (error) {
-                    showAlert('Failed to delete category');
-                }
-            });
-        }
-        return;
-    }
 
-    // 6. Admin edit product
-    if (e.target.classList.contains('btn-edit')) {
-        const product = allProducts.find(p => p.id === e.target.dataset.productId);
-        if (product) openEditModal(product);
-        return;
-    }
-
-    // 7. Toggle admin status
-    if (e.target.classList.contains('btn-toggle-admin')) {
-        const adminId = e.target.dataset.adminId;
-        const currentActive = e.target.dataset.active === 'true';
-        try {
-            await adminSystem.toggleAdminStatus(adminId, !currentActive);
-            showAlert(`Admin ${!currentActive ? 'activated' : 'deactivated'} successfully!`);
-            renderAdminManagement();
-        } catch (error) {
-            showAlert('Failed to update admin status');
-        }
-        return;
-    }
-
-    // 8. Custom Formula remove herb
+    // 5. Custom Formula remove herb
     if (e.target.classList.contains('remove-herb-btn')) {
         removeHerbFromFormula(parseInt(e.target.dataset.index));
-        return;
-    }
-    
-    // 9. Fulfillment button (Orders & Appointments)
-    if (e.target.classList.contains('btn-fulfillment') && !e.target.disabled) {
-        if (e.target.dataset.orderId) {
-            const orderId = e.target.dataset.orderId;
-            try {
-                const res = await authFetch(`/api/admin/orders/${orderId}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'fulfilled' })
-                });
-                if (res.ok) {
-                    showAlert(`Order #${orderId} marked as fulfilled.`);
-                    await adminSystem.loadOrders();
-                } else {
-                    showAlert("Failed to update order status.");
-                }
-            } catch (error) {
-                showAlert("Failed to update order status.");
-            }
-        } else if (e.target.dataset.appointmentId) {
-            const appointmentId = e.target.dataset.appointmentId;
-            const currentStatus = e.target.dataset.currentStatus;
-            let newStatus = (currentStatus === 'pending') ? 'confirmed' : 'completed';
-            
-            try {
-                const res = await authFetch(`/api/admin/appointments/${appointmentId}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: newStatus })
-                });
-                if (res.ok) {
-                    showAlert(`Appointment #${appointmentId} marked as ${newStatus}.`);
-                    await adminSystem.loadAppointments();
-                } else {
-                    showAlert("Failed to update appointment status.");
-                }
-            } catch (error) {
-                showAlert("Failed to update appointment status.");
-            }
-        }
         return;
     }
 });
@@ -1644,15 +961,16 @@ elements.checkoutFormEl?.addEventListener('submit', async function (e) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(newOrder)
         });
+        const data = await res.json().catch(() => ({}));
 
-        if (res.ok) {
+        if (res.ok && data.success) {
             cart = [];
             saveCart();
             updateCartDisplay();
             elements.checkoutFormEl.reset();
             router.navigate('/order-success');
         } else {
-            showAlert('There was a problem placing your order. Please try again.');
+            showAlert(data.error || 'There was a problem placing your order. Please try again.');
         }
     } catch (error) {
         console.error("Error creating order:", error);
@@ -1699,332 +1017,6 @@ elements.appointmentFormEl?.addEventListener('submit', async function (e) {
     }
 });
 
-// --- DIRECT IMAGE UPLOAD & WEBP CONVERTER ---
-async function processAndUploadImage(fileInputEl, filenameInputEl, previewImgEl, previewTextEl) {
-    const file = fileInputEl?.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-        showAlert('Please select a valid image file (PNG, JPG, or WEBP).');
-        return;
-    }
-
-    try {
-        if (previewTextEl) {
-            previewTextEl.textContent = 'Optimizing...';
-            previewTextEl.style.display = 'block';
-        }
-
-        // 1. Read file as Data URL
-        const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = e => resolve(e.target.result);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-
-        // 2. Load into offscreen Image
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = dataUrl;
-        });
-
-        // 3. Canvas WebP Conversion & Resizing (Max 1200px)
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDim = 1200;
-
-        if (width > maxDim || height > maxDim) {
-            if (width > height) {
-                height = Math.round((height * maxDim) / width);
-                width = maxDim;
-            } else {
-                width = Math.round((width * maxDim) / height);
-                height = maxDim;
-            }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        // Convert directly to WebP (Quality 0.85)
-        const webpBase64 = canvas.toDataURL('image/webp', 0.85);
-
-        // Immediate visual preview
-        if (previewImgEl) {
-            previewImgEl.src = webpBase64;
-            previewImgEl.style.display = 'block';
-        }
-        if (previewTextEl) {
-            previewTextEl.style.display = 'none';
-        }
-
-        // 4. Send WebP payload to backend
-        const cleanName = file.name.replace(/\.[^.]+$/, '');
-        const res = await authFetch('/api/admin/upload-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                imageBase64: webpBase64,
-                filename: cleanName
-            })
-        });
-
-        const data = await res.json();
-        if (res.ok && data.success) {
-            if (filenameInputEl) {
-                filenameInputEl.value = data.filename;
-            }
-            showAlert('Image converted to WebP and uploaded successfully!');
-        } else {
-            showAlert(data.error || 'Failed to upload image to server.');
-        }
-    } catch (err) {
-        console.error('Image upload failed:', err);
-        showAlert('Failed to process image. Please try again.');
-        if (previewTextEl) previewTextEl.textContent = 'Error';
-    }
-}
-
-// Attach image upload listeners
-document.addEventListener('change', function (e) {
-    if (e.target && e.target.id === 'product-image-file') {
-        processAndUploadImage(
-            e.target,
-            document.getElementById('product-image-filename'),
-            document.getElementById('product-image-preview-img'),
-            document.getElementById('product-image-preview-text')
-        );
-    } else if (e.target && e.target.id === 'edit-product-image-file') {
-        processAndUploadImage(
-            e.target,
-            document.getElementById('edit-product-image-filename'),
-            document.getElementById('edit-product-image-preview-img'),
-            document.getElementById('edit-product-image-preview-text')
-        );
-    }
-});
-
-// Add Product Form Submission
-elements.addProductFormEl?.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const name = document.getElementById('product-name').value;
-    const price = parseFloat(document.getElementById('product-price').value) || 0;
-    const weight = parseInt(document.getElementById('product-weight').value) || 0;
-    const category = document.getElementById('product-category').value;
-    const imageFilename = document.getElementById('product-image-filename').value;
-    const description = document.getElementById('product-description').value;
-
-    let image = (imageFilename || '').trim();
-    if (image) {
-        if (!image.startsWith('http://') && !image.startsWith('https://') && !image.startsWith('/banners/') && !image.startsWith('/uploads/')) {
-            const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
-            image = `/images/${cleanName}`;
-        }
-    } else {
-        image = '/images/placeholder.webp';
-    }
-
-    // Read Oil Variants if applicable
-    let variants = [];
-    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
-        const s1 = document.getElementById('variant-size-1')?.value || '30ml';
-        const p1 = parseFloat(document.getElementById('variant-price-1')?.value) || Math.round(price * 0.65);
-        const s2 = document.getElementById('variant-size-2')?.value || '60ml';
-        const p2 = parseFloat(document.getElementById('variant-price-2')?.value) || price;
-        const s3 = document.getElementById('variant-size-3')?.value || '120ml';
-        const p3 = parseFloat(document.getElementById('variant-price-3')?.value) || Math.round(price * 1.85);
-
-        variants = [
-            { size: s1, unit: 'ml', price: p1, originalPrice: p1 },
-            { size: s2, unit: 'ml', price: p2, originalPrice: p2 },
-            { size: s3, unit: 'ml', price: p3, originalPrice: p3 }
-        ];
-    }
-
-    const newProductData = {
-        name,
-        price,
-        weight,
-        category,
-        image,
-        description,
-        variants
-    };
-
-    try {
-        const res = await authFetch('/api/admin/products', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(newProductData)
-        });
-        if (res.ok) {
-            showAlert('Product added successfully!');
-            elements.addProductFormEl.reset();
-            const addImgPreview = document.getElementById('product-image-preview-img');
-            const addTextPreview = document.getElementById('product-image-preview-text');
-            if (addImgPreview) { addImgPreview.src = ''; addImgPreview.style.display = 'none'; }
-            if (addTextPreview) { addTextPreview.style.display = 'block'; addTextPreview.textContent = 'No Image'; }
-            await initializeStore(true);
-            showAdminContent('manage');
-        } else {
-            showAlert('Failed to add product.');
-        }
-    } catch (err) {
-        showAlert('Failed to add product.');
-    }
-});
-
-// Edit Product Form Submission
-elements.editProductFormEl?.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const id = document.getElementById('edit-product-id').value;
-    const name = document.getElementById('edit-product-name').value;
-    const price = parseFloat(document.getElementById('edit-product-price').value) || 0;
-    const weight = parseInt(document.getElementById('edit-product-weight').value) || 0;
-    const category = document.getElementById('edit-product-category').value;
-    const imageFilename = document.getElementById('edit-product-image-filename').value;
-    const description = document.getElementById('edit-product-description').value;
-
-    let image = (imageFilename || '').trim();
-    if (image) {
-        if (!image.startsWith('http://') && !image.startsWith('https://') && !image.startsWith('/banners/') && !image.startsWith('/uploads/')) {
-            const cleanName = image.replace(/^(\/?images\/)+/i, '').replace(/^\/+/, '');
-            image = `/images/${cleanName}`;
-        }
-    } else {
-        image = '/images/placeholder.webp';
-    }
-
-    let variants = [];
-    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
-        const s1 = document.getElementById('edit-variant-size-1')?.value || '30ml';
-        const p1 = parseFloat(document.getElementById('edit-variant-price-1')?.value) || Math.round(price * 0.65);
-        const s2 = document.getElementById('edit-variant-size-2')?.value || '60ml';
-        const p2 = parseFloat(document.getElementById('edit-variant-price-2')?.value) || price;
-        const s3 = document.getElementById('edit-variant-size-3')?.value || '120ml';
-        const p3 = parseFloat(document.getElementById('edit-variant-price-3')?.value) || Math.round(price * 1.85);
-
-        variants = [
-            { size: s1, unit: 'ml', price: p1, originalPrice: p1 },
-            { size: s2, unit: 'ml', price: p2, originalPrice: p2 },
-            { size: s3, unit: 'ml', price: p3, originalPrice: p3 }
-        ];
-    }
-
-    const updatedData = {
-        name,
-        price,
-        weight,
-        category,
-        image,
-        description,
-        variants
-    };
-
-    try {
-        const res = await authFetch(`/api/admin/products/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updatedData)
-        });
-        if (res.ok) {
-            showAlert('Product updated successfully!');
-            elements.editProductModalEl.classList.add('hidden');
-            await initializeStore(true);
-            showAdminContent('manage');
-        } else {
-            showAlert('Failed to update product.');
-        }
-    } catch (err) {
-        showAlert('Failed to update product.');
-    }
-});
-
-// Bulk Upload CSV
-elements.bulkAddFormEl?.addEventListener('submit', function (e) {
-    e.preventDefault();
-    const file = elements.csvFileInputEl.files[0];
-    if (!file) {
-        showAlert('Please select a CSV file.');
-        return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async function(event) {
-        const csvText = event.target.result;
-        const lines = csvText.trim().split(/\r?\n/);
-        
-        if (lines.length < 2) {
-            elements.bulkUploadStatusEl.textContent = "CSV file is empty or has no data rows.";
-            elements.bulkUploadStatusEl.style.color = 'red';
-            return;
-        }
-
-        const headers = lines[0].split(',').map(h => h.trim());
-        const products = [];
-        
-        for (let i = 1; i < lines.length; i++) {
-            const values = lines[i].split(',');
-            if (values.length !== headers.length) continue;
-            
-            const p = {};
-            for (let j = 0; j < headers.length; j++) {
-                p[headers[j]] = values[j].trim();
-            }
-
-            const category = p.category;
-            const price = parseFloat(p.price) || 0;
-            let variants = [];
-
-            if (category === 'cold-pressed-oil' || category === 'essential-oils') {
-                variants = [
-                    { size: '30ml', unit: 'ml', price: Math.round(price * 0.65), originalPrice: Math.round(price * 0.65) },
-                    { size: '60ml', unit: 'ml', price: price, originalPrice: price },
-                    { size: '120ml', unit: 'ml', price: Math.round(price * 1.85), originalPrice: Math.round(price * 1.85) }
-                ];
-            }
-
-            products.push({
-                name: p.name,
-                price: price,
-                weight: parseInt(p.weight) || 0,
-                category: category,
-                description: p.description || '',
-                image: `/images/${p.image_filename}`,
-                variants
-            });
-        }
-
-        try {
-            const res = await authFetch('/api/admin/products/bulk', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ products })
-            });
-            const data = await res.json();
-            if (res.ok) {
-                elements.bulkUploadStatusEl.textContent = `${data.count} products added successfully!`;
-                elements.bulkUploadStatusEl.style.color = 'green';
-                elements.bulkAddFormEl.reset();
-                await initializeStore(true);
-            } else {
-                elements.bulkUploadStatusEl.textContent = "Failed to add products from CSV.";
-                elements.bulkUploadStatusEl.style.color = 'red';
-            }
-        } catch (err) {
-            elements.bulkUploadStatusEl.textContent = "An error occurred during bulk upload.";
-            elements.bulkUploadStatusEl.style.color = 'red';
-        }
-    };
-    reader.readAsText(file);
-});
-
 // Secure Login Form
 elements.loginFormEl?.addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -2034,6 +1026,7 @@ elements.loginFormEl?.addEventListener('submit', async function (e) {
     try {
         const res = await fetch('/api/auth/login', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password })
         });
@@ -2043,13 +1036,12 @@ elements.loginFormEl?.addEventListener('submit', async function (e) {
             localStorage.setItem('currentUser', JSON.stringify(currentUser));
             if (data.token) localStorage.setItem('admin_token', data.token);
             updateAuthControls();
-            showAlert(`Welcome, ${currentUser.name}!`);
             if (currentUser.role === 'admin' || currentUser.role === 'superadmin') {
-                router.navigate('/admin');
-                await adminSystem.loadOrders();
-                await adminSystem.loadAppointments();
-                setTimeout(() => showAdminContent('orders'), 100);
+                const nextParam = new URLSearchParams(window.location.search).get('next');
+                const safeTarget = nextParam && nextParam.startsWith('/admin') ? nextParam : '/admin';
+                window.location.href = safeTarget;
             } else {
+                showAlert(`Welcome, ${currentUser.name}!`);
                 router.navigate('/');
             }
         } else {
@@ -2142,6 +1134,7 @@ function addHerbToFormula() {
         existingHerb.quantity += quantity;
     } else {
         customFormula.push({
+            productId: herbProduct ? herbProduct.id : null,
             name: displayName,
             quantity: quantity,
             pricePerGram: pricePerGram
@@ -2176,6 +1169,12 @@ function addFormulaToCart() {
 
     const formulaProduct = {
         id: `custom-formula-${Date.now()}`,
+        isCustomFormula: true,
+        formulaIngredients: customFormula.map(item => ({
+            productId: item.productId || null,
+            name: item.name,
+            quantity: item.quantity
+        })),
         name: `Custom Formula (${selectedForm})`,
         description: description,
         salePrice: totalPrice,
@@ -2351,50 +1350,8 @@ window.addEventListener('resize', debounce(() => {
     }
 }, 250));
 
-// --- STORE CMS & CAMPAIGN DISCOUNTS STATE ---
+// --- STORE CMS DISPLAY STATE ---
 let storeSettings = null;
-let cmsEditableSlides = [];
-
-async function convertFileToWebpAndUpload(file, folder = 'banners') {
-    const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = e => resolve(e.target.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-    });
-    const img = new Image();
-    await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
-        img.src = dataUrl;
-    });
-    const canvas = document.createElement('canvas');
-    let width = img.width;
-    let height = img.height;
-    const maxDim = 1600;
-    if (width > maxDim || height > maxDim) {
-        if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-        } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-        }
-    }
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-    const webpBase64 = canvas.toDataURL('image/webp', 0.85);
-    const cleanName = file.name.replace(/\.[^.]+$/, '');
-    const res = await authFetch('/api/admin/upload-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: webpBase64, filename: cleanName, folder })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.error || 'Upload failed');
-    return data.url;
-}
 
 function applyStoreSettingsToUI(settings) {
     if (!settings) return;
@@ -2492,317 +1449,6 @@ async function loadStoreSettings() {
     }
 }
 
-function updateDiscountPreviewCalculator() {
-    const base = parseFloat(document.getElementById('campaign-preview-base')?.value) || 0;
-    const markup = parseFloat(document.getElementById('campaign-markup')?.value) || 0;
-    const discount = parseFloat(document.getElementById('campaign-discount')?.value) || 0;
-    const out = document.getElementById('campaign-preview-result');
-    if (!out) return;
-
-    const shownOrig = Math.round(base * (1 + markup / 100) * 100) / 100;
-    const finalSale = Math.round(shownOrig * (1 - discount / 100) * 100) / 100;
-    out.innerHTML = `Real Base Price: <strong>Rs.${base.toFixed(2)}</strong> &rarr; Displayed Original (Strikethrough): <del>Rs.${shownOrig.toFixed(2)}</del> (+${markup}%) &rarr; Final Sale Price: <strong style="color:#1b6b1f; font-size:16px;">Rs.${finalSale.toFixed(2)}</strong> <span style="background:#7BC142;color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;">${discount}% OFF</span>`;
-}
-
-function renderDiscountCampaignPanel() {
-    const camp = storeSettings?.discountCampaign || { active: false, name: 'Standard Store Discount', scope: 'all', markupPercent: 0, discountPercent: 7 };
-    const statusEl = document.getElementById('discount-campaign-status');
-    if (statusEl) {
-        if (camp.active) {
-            statusEl.innerHTML = `<strong>Active Campaign:</strong> ${escapeHtml(camp.name)} | Scope: <strong>${escapeHtml(camp.scope === 'category' ? camp.targetCategory : 'All Products')}</strong> | Increment: <strong>+${camp.markupPercent}%</strong> | Discount: <strong>${camp.discountPercent}% OFF</strong>`;
-            statusEl.style.background = '#f0fdf4';
-            statusEl.style.borderColor = '#7BC142';
-        } else {
-            statusEl.innerHTML = `<strong>Current Mode:</strong> Standard Store Pricing (0% Increment, Default 7% OFF across products).`;
-            statusEl.style.background = '#f9fafb';
-            statusEl.style.borderColor = '#e5e7eb';
-        }
-    }
-
-    const nameEl = document.getElementById('campaign-name');
-    const scopeEl = document.getElementById('campaign-scope');
-    const catGroupEl = document.getElementById('campaign-category-group');
-    const catEl = document.getElementById('campaign-category');
-    const markupEl = document.getElementById('campaign-markup');
-    const discountEl = document.getElementById('campaign-discount');
-
-    if (nameEl) nameEl.value = camp.active ? camp.name : '12.12 Sale';
-    if (scopeEl) scopeEl.value = camp.scope || 'all';
-    if (catEl && camp.targetCategory) catEl.value = camp.targetCategory;
-    if (catGroupEl) catGroupEl.classList.toggle('hidden', (scopeEl?.value || 'all') !== 'category');
-    if (markupEl) markupEl.value = camp.active ? camp.markupPercent : 10;
-    if (discountEl) discountEl.value = camp.active ? camp.discountPercent : 20;
-
-    updateDiscountPreviewCalculator();
-}
-
-function renderHeroSlidesEditorList() {
-    const listEl = document.getElementById('cms-hero-slides-list');
-    if (!listEl) return;
-    if (!Array.isArray(cmsEditableSlides) || cmsEditableSlides.length === 0) {
-        listEl.innerHTML = '<p style="color:#888;">No slides added. Click "+ Add New Slide" to add a banner.</p>';
-        return;
-    }
-
-    listEl.innerHTML = cmsEditableSlides.map((s, idx) => `
-        <div class="cms-slide-editor-card" data-slide-idx="${idx}" style="border:1px solid #e0e0e0; border-radius:8px; padding:14px; margin-bottom:14px; background:#fafafa;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <strong>Slide #${idx + 1}</strong>
-                <button type="button" class="btn-delete cms-remove-slide-btn" data-slide-idx="${idx}" style="border:none; padding:6px 12px;">Remove</button>
-            </div>
-            <div class="admin-product-form">
-                <div class="form-group">
-                    <label>Desktop Banner Image (.webp)</label>
-                    <input type="file" accept="image/*" class="cms-slide-desktop-file" data-slide-idx="${idx}" style="margin-bottom:6px;" />
-                    <input type="text" class="cms-slide-desktop-url" data-slide-idx="${idx}" value="${escapeHtml(s.desktopImage || '')}" placeholder="/banners/Banner1.webp" />
-                </div>
-                <div class="form-group">
-                    <label>Mobile Banner Image (.webp)</label>
-                    <input type="file" accept="image/*" class="cms-slide-mobile-file" data-slide-idx="${idx}" style="margin-bottom:6px;" />
-                    <input type="text" class="cms-slide-mobile-url" data-slide-idx="${idx}" value="${escapeHtml(s.mobileImage || '')}" placeholder="/banners/MBanner1.webp" />
-                </div>
-                <div class="form-group">
-                    <label>Button Text</label>
-                    <input type="text" class="cms-slide-cta-text" data-slide-idx="${idx}" value="${escapeHtml(s.ctaText || '')}" placeholder="Shop Now" />
-                </div>
-                <div class="form-group">
-                    <label>Target Page URL</label>
-                    <input type="text" class="cms-slide-cta-url" data-slide-idx="${idx}" value="${escapeHtml(s.ctaUrl || '/')}" placeholder="/herbs or /honey" />
-                </div>
-            </div>
-        </div>`).join('');
-}
-
-function renderStoreCmsPanel() {
-    const s = storeSettings || {};
-    const bar = s.announcementBar || {};
-    const sc = s.storeConfig || {};
-
-    const enabledEl = document.getElementById('cms-bar-enabled');
-    const textEl = document.getElementById('cms-bar-text');
-    const bgEl = document.getElementById('cms-bar-bg');
-    const colorEl = document.getElementById('cms-bar-color');
-    const bgImgEl = document.getElementById('cms-bar-bg-image');
-
-    if (enabledEl) enabledEl.checked = bar.enabled !== false;
-    if (textEl) textEl.value = bar.text || 'Free Shipping For Orders Above Rs.2000';
-    if (bgEl) bgEl.value = bar.backgroundColor || '#1f7a24';
-    if (colorEl) colorEl.value = bar.textColor || '#ffffff';
-    if (bgImgEl) bgImgEl.value = bar.backgroundImage || '';
-
-    cmsEditableSlides = JSON.parse(JSON.stringify(s.heroSlides || []));
-    renderHeroSlidesEditorList();
-
-    const mapFields = {
-        'cms-store-name': sc.storeName || 'Mubarak Pansar',
-        'cms-store-phone': sc.phone || '+92-345-2233930',
-        'cms-store-address': sc.address || 'Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi 75300, Pakistan',
-        'cms-store-hours': sc.storeHours || 'Mon–Sat, 12:00 PM – 9:00 PM',
-        'cms-consultation-hours': sc.consultationHours || 'Mon–Sat: 6 PM - 9 PM',
-        'cms-hakeem-name': sc.hakeemName || 'Hakeem Syed Asim Ali',
-        'cms-hakeem-title': sc.hakeemTitle || 'Lecturer, Faculty of Eastern Medicine',
-        'cms-tooltip-text': sc.appointmentTooltipText || 'Book a herbal consultation appointment with Hakeem Syed Asim Ali.',
-        'cms-shipping-note': sc.shippingNote || 'You will pay in cash when your order is delivered. Free shipping applies on orders above Rs. 2,000.'
-    };
-    for (const [id, val] of Object.entries(mapFields)) {
-        const el = document.getElementById(id);
-        if (el) el.value = val;
-    }
-}
-
-// Event wiring for Discount Campaign & CMS forms
-document.addEventListener('change', async function (e) {
-    if (e.target.id === 'campaign-scope') {
-        document.getElementById('campaign-category-group')?.classList.toggle('hidden', e.target.value !== 'category');
-    } else if (e.target.id === 'cms-bar-bg-file' && e.target.files?.[0]) {
-        try {
-            showAlert('Optimizing & uploading announcement banner...');
-            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
-            const bgInput = document.getElementById('cms-bar-bg-image');
-            if (bgInput) bgInput.value = url;
-            showAlert('Announcement banner uploaded as WebP! Click Save Announcement Bar to apply.');
-        } catch (err) {
-            showAlert(err.message || 'Upload failed.');
-        }
-    } else if (e.target.classList.contains('cms-slide-desktop-file') && e.target.files?.[0]) {
-        const idx = parseInt(e.target.dataset.slideIdx);
-        try {
-            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
-            if (cmsEditableSlides[idx]) cmsEditableSlides[idx].desktopImage = url;
-            renderHeroSlidesEditorList();
-            showAlert('Desktop slide uploaded as WebP! Click Save Hero Slider Banners to publish.');
-        } catch (err) {
-            showAlert(err.message || 'Upload failed.');
-        }
-    } else if (e.target.classList.contains('cms-slide-mobile-file') && e.target.files?.[0]) {
-        const idx = parseInt(e.target.dataset.slideIdx);
-        try {
-            const url = await convertFileToWebpAndUpload(e.target.files[0], 'banners');
-            if (cmsEditableSlides[idx]) cmsEditableSlides[idx].mobileImage = url;
-            renderHeroSlidesEditorList();
-            showAlert('Mobile slide uploaded as WebP! Click Save Hero Slider Banners to publish.');
-        } catch (err) {
-            showAlert(err.message || 'Upload failed.');
-        }
-    }
-});
-
-document.addEventListener('input', function (e) {
-    if (['campaign-preview-base', 'campaign-markup', 'campaign-discount'].includes(e.target.id)) {
-        updateDiscountPreviewCalculator();
-    }
-    const idx = e.target.dataset?.slideIdx;
-    if (idx !== undefined && cmsEditableSlides[parseInt(idx)]) {
-        const slide = cmsEditableSlides[parseInt(idx)];
-        if (e.target.classList.contains('cms-slide-desktop-url')) slide.desktopImage = e.target.value;
-        if (e.target.classList.contains('cms-slide-mobile-url')) slide.mobileImage = e.target.value;
-        if (e.target.classList.contains('cms-slide-cta-text')) slide.ctaText = e.target.value;
-        if (e.target.classList.contains('cms-slide-cta-url')) slide.ctaUrl = e.target.value;
-    }
-});
-
-document.addEventListener('click', async function (e) {
-    if (e.target.id === 'reset-discount-btn') {
-        try {
-            const res = await authFetch('/api/admin/discounts/reset', { method: 'POST' });
-            const data = await res.json();
-            if (res.ok && data.success) {
-                if (!storeSettings) storeSettings = {};
-                storeSettings.discountCampaign = data.discountCampaign;
-                await initializeStore(true);
-                renderDiscountCampaignPanel();
-                showAlert('All product prices reset to default (0% markup / 7% OFF)!');
-            }
-        } catch (err) {
-            showAlert('Failed to reset discount campaign.');
-        }
-    } else if (e.target.id === 'cms-bar-clear-bg') {
-        const bgInput = document.getElementById('cms-bar-bg-image');
-        if (bgInput) bgInput.value = '';
-    } else if (e.target.id === 'cms-add-slide-btn') {
-        cmsEditableSlides.push({
-            id: `slide-${Date.now()}`,
-            desktopImage: '/banners/Banner1.webp',
-            mobileImage: '/banners/MBanner1.webp',
-            alt: 'Mubarak Pansar Promotional Banner',
-            ctaText: 'Shop Now',
-            ctaUrl: '/herbs',
-            ctaClass: 'btn'
-        });
-        renderHeroSlidesEditorList();
-    } else if (e.target.classList.contains('cms-remove-slide-btn')) {
-        const idx = parseInt(e.target.dataset.slideIdx);
-        cmsEditableSlides.splice(idx, 1);
-        renderHeroSlidesEditorList();
-    } else if (e.target.id === 'cms-save-slides-btn') {
-        try {
-            const res = await authFetch('/api/admin/settings', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ heroSlides: cmsEditableSlides })
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-                applyStoreSettingsToUI(data.settings);
-                showAlert('Hero slider banners saved and updated!');
-            } else {
-                showAlert('Failed to save hero slides.');
-            }
-        } catch (err) {
-            showAlert('Failed to save hero slides.');
-        }
-    }
-});
-
-document.getElementById('discount-campaign-form')?.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const payload = {
-        active: true,
-        name: document.getElementById('campaign-name')?.value || 'Sale',
-        scope: document.getElementById('campaign-scope')?.value || 'all',
-        targetCategory: document.getElementById('campaign-category')?.value || '',
-        markupPercent: parseFloat(document.getElementById('campaign-markup')?.value) || 0,
-        discountPercent: parseFloat(document.getElementById('campaign-discount')?.value) || 0
-    };
-    try {
-        const res = await authFetch('/api/admin/discounts/apply', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-            if (!storeSettings) storeSettings = {};
-            storeSettings.discountCampaign = data.discountCampaign;
-            await initializeStore(true);
-            renderDiscountCampaignPanel();
-            showAlert(`Campaign "${payload.name}" applied! (+${payload.markupPercent}% increment, ${payload.discountPercent}% OFF)`);
-        } else {
-            showAlert(data.error || 'Failed to apply discount campaign.');
-        }
-    } catch (err) {
-        showAlert('Failed to apply discount campaign.');
-    }
-});
-
-document.getElementById('cms-announcement-form')?.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const announcementBar = {
-        enabled: document.getElementById('cms-bar-enabled')?.checked !== false,
-        text: document.getElementById('cms-bar-text')?.value || 'Free Shipping For Orders Above Rs.2000',
-        backgroundColor: document.getElementById('cms-bar-bg')?.value || '#1f7a24',
-        textColor: document.getElementById('cms-bar-color')?.value || '#ffffff',
-        backgroundImage: document.getElementById('cms-bar-bg-image')?.value.trim() || ''
-    };
-    try {
-        const res = await authFetch('/api/admin/settings', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ announcementBar })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-            applyStoreSettingsToUI(data.settings);
-            showAlert('Top announcement strip saved and published!');
-        } else {
-            showAlert('Failed to save announcement bar.');
-        }
-    } catch (err) {
-        showAlert('Failed to save announcement bar.');
-    }
-});
-
-document.getElementById('cms-store-config-form')?.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const storeConfig = {
-        storeName: document.getElementById('cms-store-name')?.value || 'Mubarak Pansar',
-        phone: document.getElementById('cms-store-phone')?.value || '+92-345-2233930',
-        address: document.getElementById('cms-store-address')?.value || '',
-        storeHours: document.getElementById('cms-store-hours')?.value || '',
-        consultationHours: document.getElementById('cms-consultation-hours')?.value || '',
-        hakeemName: document.getElementById('cms-hakeem-name')?.value || '',
-        hakeemTitle: document.getElementById('cms-hakeem-title')?.value || '',
-        appointmentTooltipText: document.getElementById('cms-tooltip-text')?.value || '',
-        shippingNote: document.getElementById('cms-shipping-note')?.value || ''
-    };
-    try {
-        const res = await authFetch('/api/admin/settings', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ storeConfig })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-            applyStoreSettingsToUI(data.settings);
-            showAlert('Store details saved successfully!');
-        } else {
-            showAlert('Failed to save store details.');
-        }
-    } catch (err) {
-        showAlert('Failed to save store details.');
-    }
-});
-
 // --- INITIALIZE STORE ---
 async function verifyAuthSession() {
     try {
@@ -2853,9 +1499,6 @@ async function initializeStore(forceRefetch = false) {
     await Promise.all(tasks);
 
     renderAllGrids();
-    if (adminSystem.isAdmin()) {
-        renderAdminProductsList();
-    }
 
     if (!forceRefetch) {
         updateCartDisplay();
@@ -2868,7 +1511,6 @@ async function initializeStore(forceRefetch = false) {
 elements.searchInputEl?.addEventListener('input', handleSearch);
 elements.modalCloseBtn?.addEventListener('click', () => elements.modalEl?.classList.add('hidden'));
 elements.confirmNoBtn?.addEventListener('click', () => elements.confirmModalEl?.classList.add('hidden'));
-elements.editModalCloseBtn?.addEventListener('click', () => elements.editProductModalEl?.classList.add('hidden'));
 
 // Initialize on DOMContentLoaded
 document.addEventListener('DOMContentLoaded', async () => {
@@ -2878,13 +1520,5 @@ document.addEventListener('DOMContentLoaded', async () => {
     resetDesktopSlideInterval();
     rotateMobileSlides();
     setInterval(rotateMobileSlides, 5000);
-
-    if (elements.appointmentTooltip) {
-        setTimeout(() => {
-            elements.appointmentTooltip.classList.add('show');
-            setTimeout(() => {
-                elements.appointmentTooltip.classList.remove('show');
-            }, 14000);
-        }, 2000);
-    }
+    updateWhatsAppFloatingButton(activePageId);
 });

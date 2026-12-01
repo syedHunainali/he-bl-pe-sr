@@ -21,7 +21,7 @@ const CATEGORY_SLUGS = new Set([
   'herbs'
 ]);
 
-const NOINDEX_PATHS = new Set(['/cart', '/checkout', '/login', '/admin', '/search']);
+const NOINDEX_PATHS = new Set(['/cart', '/checkout', '/login', '/search']);
 
 const CATEGORY_META = {
   'dry-fruits': {
@@ -119,11 +119,15 @@ function renderSsrProductCards(products) {
     const url = `/${safeCat}`.startsWith('/product') ? '#' : `/product/${safeCat}/${safeId}`;
     const imgSrc = escapeHtml(p.image || '/banners/logo.png');
     const weightDisplay = p.weight ? `<span class="product-weight">(${p.weight}g)</span>` : '';
-    const salePrice = Number(p.salePrice || p.price || 0);
-    const origPrice = Number(p.originalPrice || p.price || 0);
-    const discPct = Math.round(Number(p.discountPercent ?? 7));
+    const hasVariants = p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0;
+    const firstVar = hasVariants ? p.variants[0] : null;
+    const salePrice = Number(firstVar ? (firstVar.salePrice ?? firstVar.originalPrice ?? firstVar.basePrice) : (p.salePrice ?? p.price ?? 0));
+    const origPrice = Number(firstVar ? (firstVar.originalPrice ?? firstVar.basePrice ?? salePrice) : (p.originalPrice ?? p.price ?? salePrice));
+    const hasRealDiscount = salePrice > 0 && origPrice > salePrice;
+    const discPct = hasRealDiscount ? Math.round(Number(p.discountPercent ?? ((origPrice - salePrice) / origPrice * 100))) : 0;
     const badgeHtml = discPct > 0 ? `<div class="discount-badge">${discPct}% OFF</div>` : '';
-    const sizesHtml = (p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0)
+    const origPriceHtml = hasRealDiscount ? `<span class="price-original">Rs.${origPrice.toFixed(2)}</span>` : '';
+    const sizesHtml = hasVariants
       ? `<div class="variant-size-selector">${p.variants.map((v, idx) => `<span class="size-option-btn${idx === 0 ? ' active' : ''}">${escapeHtml(v.size)}</span>`).join('')}</div>`
       : '';
 
@@ -140,7 +144,7 @@ function renderSsrProductCards(products) {
           ${sizesHtml}
           <div class="product-price">
             <span class="price-sale">Rs.${salePrice.toFixed(2)}</span>
-            <span class="price-original">Rs.${origPrice.toFixed(2)}</span>
+            ${origPriceHtml}
           </div>
           <a href="${url}" data-route="${url}" class="add-to-cart-btn" style="display:block; text-align:center; text-decoration:none;">VIEW PRODUCT</a>
         </div>
@@ -261,15 +265,21 @@ export function renderPageWithMeta(urlPath, store) {
         : `Buy ${product.name} online from Mubarak Pansar in Karachi, Pakistan.`;
       const fullDesc = escapeHtml(product.description || `${product.name} available at Mubarak Pansar Karachi.`);
 
+      const hasVariants = product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0;
+      const firstVariant = hasVariants ? product.variants[0] : null;
+      const displaySalePrice = Number(firstVariant ? (firstVariant.salePrice ?? firstVariant.originalPrice ?? firstVariant.basePrice) : (product.salePrice ?? product.price ?? 0));
+      const displayOrigPrice = Number(firstVariant ? (firstVariant.originalPrice ?? firstVariant.basePrice ?? displaySalePrice) : (product.originalPrice ?? product.price ?? displaySalePrice));
+      const hasRealDiscount = displaySalePrice > 0 && displayOrigPrice > displaySalePrice;
+
       title = `${product.name} | Mubarak Pansar Karachi`;
-      description = `${cleanDescText} Rs.${product.salePrice.toFixed(2)}.`;
+      description = `${cleanDescText} Rs.${displaySalePrice.toFixed(2)}. Shipping: Rs. 200 below Rs. 2,000, free above Rs. 2,000.`;
       ogImage = product.image && product.image.startsWith('http')
         ? product.image
         : `${SITE_URL}${product.image || '/banners/logo.png'}`;
 
-      const variantsHtml = (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0)
+      const variantsHtml = hasVariants
         ? `<div class="variant-size-selector" data-product-id="${escapeHtml(product.id)}">
-             ${product.variants.map((v, idx) => `<button type="button" class="size-option-btn ${idx === 0 ? 'active' : ''}" data-product-id="${escapeHtml(product.id)}" data-size="${escapeHtml(v.size)}" data-orig-price="${v.originalPrice}" data-sale-price="${v.salePrice || v.originalPrice}">${escapeHtml(v.size)}</button>`).join('')}
+             ${product.variants.map((v, idx) => `<button type="button" class="size-option-btn ${idx === 0 ? 'active' : ''}" data-product-id="${escapeHtml(product.id)}" data-size="${escapeHtml(v.size)}" data-orig-price="${v.originalPrice}" data-sale-price="${v.salePrice ?? v.originalPrice}">${escapeHtml(v.size)}</button>`).join('')}
            </div>`
         : '';
 
@@ -283,10 +293,11 @@ export function renderPageWithMeta(urlPath, store) {
             <h1>${safeName}${product.weight ? `<span class="product-weight">(${product.weight}g)</span>` : ''}</h1>
             ${variantsHtml}
             <div class="product-price">
-              <span class="price-sale">Rs.${product.salePrice.toFixed(2)}</span>
-              <span class="price-original">Rs.${product.originalPrice.toFixed(2)}</span>
+              <span class="price-sale">Rs.${displaySalePrice.toFixed(2)}</span>
+              ${hasRealDiscount ? `<span class="price-original">Rs.${displayOrigPrice.toFixed(2)}</span>` : ''}
             </div>
             <p><strong>Availability:</strong> In Stock</p>
+            <p class="product-shipping-note"><strong>Shipping:</strong> Rs. 200 on orders below Rs. 2,000 &bull; Free shipping on orders Rs. 2,000+</p>
             <p>${fullDesc}</p>
             <div class="quantity-controls" data-product-id="${escapeHtml(product.id)}">
               <button class="quantity-btn">-</button>
@@ -320,7 +331,7 @@ export function renderPageWithMeta(urlPath, store) {
         "@type": "Offer",
         "url": ${JSON.stringify(canonicalUrl)},
         "priceCurrency": "PKR",
-        "price": "${product.salePrice.toFixed(2)}",
+        "price": "${displaySalePrice.toFixed(2)}",
         "priceValidUntil": "2027-12-31",
         "availability": "https://schema.org/InStock",
         "seller": {
@@ -354,13 +365,45 @@ export function renderPageWithMeta(urlPath, store) {
     description = 'Visit Mubarak Pansar at Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi, or call +92-345-2233930.';
     html = activateSubpageInHtml(html, 'contact', 'Contact Mubarak Pansar');
   }
-  // 6. Utility Non-Indexable Pages (/cart, /checkout, /login, /admin, /search)
+  // 5b. Store Policy Pages (/shipping-policy, /returns-policy, /privacy-policy, /terms)
+  else if (['/shipping-policy', '/returns-policy', '/privacy-policy', '/terms'].includes(cleanPath)) {
+    const policyMap = {
+      '/shipping-policy': {
+        id: 'shipping-policy',
+        title: 'Shipping Policy | Mubarak Pansar',
+        h1: 'Shipping Policy',
+        desc: 'Nationwide Cash on Delivery shipping across Pakistan from Mubarak Pansar Karachi. Free shipping above Rs. 2,000; Rs. 200 standard delivery fee.'
+      },
+      '/returns-policy': {
+        id: 'returns-policy',
+        title: 'Returns & Refund Policy | Mubarak Pansar',
+        h1: 'Returns & Refund Policy',
+        desc: '7-day return and replacement eligibility for wrong, damaged, or defective items ordered from Mubarak Pansar Karachi.'
+      },
+      '/privacy-policy': {
+        id: 'privacy-policy',
+        title: 'Privacy Policy | Mubarak Pansar',
+        h1: 'Privacy Policy',
+        desc: 'How Mubarak Pansar collects, uses, and protects your order, consultation appointment, and account information.'
+      },
+      '/terms': {
+        id: 'terms',
+        title: 'Terms & Conditions | Mubarak Pansar',
+        h1: 'Terms & Conditions',
+        desc: 'Terms and conditions for shopping, Cash on Delivery pricing, and Hakeem herbal consultations on mubarakpansar.store.'
+      }
+    };
+    const policyCfg = policyMap[cleanPath];
+    title = policyCfg.title;
+    description = policyCfg.desc;
+    html = activateSubpageInHtml(html, policyCfg.id, policyCfg.h1);
+  }
+  // 6. Utility Non-Indexable Pages (/cart, /checkout, /login, /search)
   else if (NOINDEX_PATHS.has(cleanPath)) {
     const pageMap = {
       '/cart': { id: 'cart', title: 'Shopping Cart | Mubarak Pansar', h1: 'Shopping Cart' },
       '/checkout': { id: 'checkout', title: 'Checkout | Mubarak Pansar', h1: 'Checkout' },
       '/login': { id: 'login', title: 'Account Login | Mubarak Pansar', h1: 'Account Login' },
-      '/admin': { id: 'admin', title: 'Admin Panel | Mubarak Pansar', h1: 'Admin Panel' },
       '/search': { id: 'search-results', title: 'Search Products | Mubarak Pansar', h1: 'Search Results' }
     };
     const cfg = pageMap[cleanPath];
@@ -424,6 +467,30 @@ export function generateSitemapXml(store) {
     <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>${SITE_URL}/shipping-policy</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>${SITE_URL}/returns-policy</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>${SITE_URL}/privacy-policy</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>${SITE_URL}/terms</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
   </url>
 `;
 
