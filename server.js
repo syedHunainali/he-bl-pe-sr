@@ -267,6 +267,7 @@ function authenticateToken(req, res, next) {
 
 const ALLOWED_ORDER_STATUSES = new Set(['pending', 'processing', 'fulfilled', 'cancelled', 'completed']);
 const ALLOWED_APPOINTMENT_STATUSES = new Set(['pending', 'confirmed', 'completed', 'cancelled']);
+const ALLOWED_PRODUCT_UNITS = new Set(['g', 'kg', 'ml', 'L', 'pc', 'item', 'pack', 'bottle']);
 
 function validateProductPayload(body, isUpdate = false) {
   if (!body || typeof body !== 'object') return 'Invalid product payload';
@@ -279,7 +280,14 @@ function validateProductPayload(body, isUpdate = false) {
   if (!Number.isFinite(price) || price < 0) return 'Product price must be a non-negative number';
 
   const weight = body.weight === undefined || body.weight === '' ? 0 : Number(body.weight);
-  if (!Number.isFinite(weight) || weight < 0) return 'Product weight must be a non-negative number';
+  if (!Number.isFinite(weight) || weight < 0) return 'Product weight/quantity must be a non-negative number';
+
+  if (body.weightUnit !== undefined && body.weightUnit !== '') {
+    const unit = String(body.weightUnit).trim();
+    if (!ALLOWED_PRODUCT_UNITS.has(unit)) {
+      return `Unsupported product unit "${unit}". Allowed: ${Array.from(ALLOWED_PRODUCT_UNITS).join(', ')}`;
+    }
+  }
 
   if (body.image !== undefined && body.image !== '') {
     const img = String(body.image).trim();
@@ -292,7 +300,10 @@ function validateProductPayload(body, isUpdate = false) {
       const vSize = v && v.size ? String(v.size).trim() : '';
       const vPrice = Number(v?.price ?? v?.originalPrice ?? 0);
       if (!vSize || !Number.isFinite(vPrice) || vPrice <= 0) {
-        return 'Each oil variant must include a size and a positive price';
+        return 'Each size variant must include a size label and a positive price';
+      }
+      if (v.unit !== undefined && v.unit !== '' && !ALLOWED_PRODUCT_UNITS.has(String(v.unit).trim())) {
+        return `Unsupported variant unit "${v.unit}"`;
       }
       hasPositiveVariant = true;
     }
@@ -923,6 +934,23 @@ app.get('/category/:slug', (req, res) => {
 
 app.get('/appointment', (req, res) => {
   res.redirect(301, '/book-appointment');
+});
+
+const PRODUCT_REDIRECTS = (() => {
+  try {
+    const p = resolveProjectFile(path.join('data', 'product_redirects.json'));
+    return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
+  } catch {
+    return {};
+  }
+})();
+
+app.get('/product/:category/:id', (req, res, next) => {
+  const target = PRODUCT_REDIRECTS[`/product/${req.params.category}/${req.params.id}`];
+  if (target) {
+    return res.redirect(301, target);
+  }
+  return next();
 });
 
 // ==========================================

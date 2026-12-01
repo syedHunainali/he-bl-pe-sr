@@ -358,6 +358,75 @@ let homeVisibleCount = HOME_PAGE_BATCH_SIZE;
 let homeRenderedCount = 0;
 const renderedCategoryGrids = new Set();
 
+function formatProductUnitBadge(p) {
+    if (p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0) {
+        return '';
+    }
+    const w = Number(p.weight || 0);
+    if (!Number.isFinite(w) || w <= 0) return '';
+    const unit = String(p.weightUnit || 'g').trim();
+    if (unit === 'pc') return `<span class="product-weight">(${w} ${w === 1 ? 'pc' : 'pcs'})</span>`;
+    if (unit === 'item' || unit === 'pack' || unit === 'bottle') {
+        return `<span class="product-weight">(${w} ${unit}${w === 1 ? '' : 's'})</span>`;
+    }
+    return `<span class="product-weight">(${w}${unit})</span>`;
+}
+
+function syncDynamicProductSchema(product, activePrice) {
+    if (!product) return;
+    const price = Number(activePrice ?? product.salePrice ?? product.price ?? 0);
+    const origin = window.location.origin || 'https://mubarakpansar.store';
+    const url = `${origin}/product/${product.category}/${product.id}`;
+    const imgUrl = product.image && product.image.startsWith('http')
+        ? product.image
+        : `${origin}${product.image || '/banners/logo.png'}`;
+
+    const schema = {
+        '@context': 'https://schema.org/',
+        '@type': 'Product',
+        name: product.name,
+        image: [imgUrl],
+        description: (product.description || `Buy ${product.name} online from Mubarak Pansar.`).slice(0, 155),
+        sku: product.id,
+        brand: { '@type': 'Brand', name: 'Mubarak Pansar' },
+        offers: {
+            '@type': 'Offer',
+            url,
+            priceCurrency: 'PKR',
+            price: price.toFixed(2),
+            priceValidUntil: '2027-12-31',
+            itemCondition: 'https://schema.org/NewCondition',
+            availability: 'https://schema.org/InStock',
+            shippingDetails: {
+                '@type': 'OfferShippingDetails',
+                shippingRate: {
+                    '@type': 'MonetaryAmount',
+                    value: price >= 2000 ? '0.00' : '200.00',
+                    currency: 'PKR'
+                },
+                shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'PK' }
+            },
+            hasMerchantReturnPolicy: {
+                '@type': 'MerchantReturnPolicy',
+                applicableCountry: 'PK',
+                returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+                merchantReturnDays: 7,
+                url: `${origin}/returns-policy`
+            },
+            seller: { '@type': 'Organization', name: 'Mubarak Pansar' }
+        }
+    };
+
+    let scriptEl = document.getElementById('dynamic-product-schema');
+    if (!scriptEl) {
+        scriptEl = document.createElement('script');
+        scriptEl.type = 'application/ld+json';
+        scriptEl.id = 'dynamic-product-schema';
+        document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = JSON.stringify(schema);
+}
+
 function renderProducts(productsToRender, containerId, append = false) {
     const container = document.getElementById(containerId);
     if (!container) return;
@@ -374,7 +443,7 @@ function renderProducts(productsToRender, containerId, append = false) {
         productCard.className = 'product-card';
         productCard.dataset.productId = p.id;
 
-        const weightDisplay = p.weight ? `<span class="product-weight">(${p.weight}g)</span>` : '';
+        const weightDisplay = formatProductUnitBadge(p);
         
         // Oil 3-Size (ml) Variants Handling
         let variantSelectorHtml = '';
@@ -451,9 +520,9 @@ function renderProductDetailPage(product) {
     }
 
     activeDetailProduct = product;
-    const weightDisplay = product.weight ? `<span class="product-weight">(${product.weight}g)</span>` : '';
+    const weightDisplay = formatProductUnitBadge(product);
     
-    // Oil 3-Size Variants for Detail Page
+    // Size / Unit Variants for Detail Page
     let variantSelectorHtml = '';
     let initialSalePrice = Number(product.salePrice ?? product.price ?? 0);
     let initialOrigPrice = Number(product.originalPrice ?? product.price ?? initialSalePrice);
@@ -464,10 +533,13 @@ function renderProductDetailPage(product) {
         initialSalePrice = Number(firstVariant.salePrice ?? firstVariant.originalPrice ?? firstVariant.basePrice ?? 0);
         initialOrigPrice = Number(firstVariant.originalPrice ?? firstVariant.basePrice ?? initialSalePrice);
         initialSize = firstVariant.size;
+        const variantLabel = (product.category === 'cold-pressed-oil' || product.category === 'essential-oils')
+            ? 'Select Bottle Size:'
+            : 'Select Option / Size:';
 
         variantSelectorHtml = `
             <div class="product-detail-variants">
-                <label>Select Bottle Size:</label>
+                <label>${variantLabel}</label>
                 <div class="variant-size-selector" data-product-id="${product.id}" style="justify-content: flex-start;">
                     ${product.variants.map((v, i) => `
                         <button type="button" class="size-option-btn ${i === 0 ? 'active' : ''}" 
@@ -517,6 +589,7 @@ function renderProductDetailPage(product) {
         </div>
     `;
     updateWhatsAppFloatingButton('product-detail', product);
+    syncDynamicProductSchema(product, initialSalePrice);
 }
 
 // Update navigation links to use clean router
@@ -880,6 +953,7 @@ document.addEventListener('click', async function (e) {
                 }
                 if (card.classList.contains('product-detail-container')) {
                     updateWhatsAppFloatingButton('product-detail');
+                    if (activeDetailProduct) syncDynamicProductSchema(activeDetailProduct, salePrice);
                 }
             }
         }

@@ -283,7 +283,10 @@ function renderAdminProductsList(searchQuery) {
         productItem.className = 'admin-product-item';
         let variantsInfo = '';
         if (product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0) {
-            variantsInfo = ` | Sizes: ${product.variants.map(v => `${v.size}: Rs.${v.basePrice ?? v.originalPrice}`).join(', ')}`;
+            variantsInfo = ` | Options: ${product.variants.map(v => `${v.size}: Rs.${v.basePrice ?? v.originalPrice}`).join(', ')}`;
+        } else if (product.weight > 0) {
+            const unit = product.weightUnit || (['cold-pressed-oil', 'essential-oils'].includes(product.category) ? 'ml' : 'g');
+            variantsInfo = ` | Qty/Wt: ${product.weight} ${unit}`;
         }
         const cleanImg = product.image ? (product.image.startsWith('http') || product.image.startsWith('/') ? product.image : `/images/${product.image}`) : '/banners/logo.png';
         productItem.innerHTML = `
@@ -315,10 +318,15 @@ window.clearAdminProductSearch = function() {
 };
 
 function openEditModal(product) {
+    const isOil = product.category === 'cold-pressed-oil' || product.category === 'essential-oils';
+    const defaultUnit = product.weightUnit || (isOil ? 'ml' : 'g');
+
     document.getElementById('edit-product-id').value = product.id;
     document.getElementById('edit-product-name').value = product.name;
     document.getElementById('edit-product-price').value = product.basePrice ?? product.price ?? product.originalPrice;
     document.getElementById('edit-product-weight').value = product.weight || 0;
+    const editUnitEl = document.getElementById('edit-product-weight-unit');
+    if (editUnitEl) editUnitEl.value = defaultUnit;
     document.getElementById('edit-product-category').value = product.category;
     document.getElementById('edit-product-description').value = product.description;
 
@@ -337,20 +345,24 @@ function openEditModal(product) {
     }
 
     const editOilSection = document.getElementById('edit-oil-variants-section');
+    const editVariantsToggle = document.getElementById('edit-enable-variants-toggle');
+    const hasVariants = isOil || (Array.isArray(product.variants) && product.variants.length > 0);
+    if (editVariantsToggle) editVariantsToggle.checked = hasVariants;
+
     if (editOilSection) {
-        if (product.category === 'cold-pressed-oil' || product.category === 'essential-oils') {
-            editOilSection.classList.remove('hidden');
-            const v = product.variants || [];
-            const refBase = product.basePrice ?? product.price ?? 500;
-            document.getElementById('edit-variant-size-1').value = v[0]?.size || '30ml';
-            document.getElementById('edit-variant-price-1').value = v[0]?.basePrice ?? v[0]?.originalPrice ?? Math.round(refBase * 0.65);
-            document.getElementById('edit-variant-size-2').value = v[1]?.size || '60ml';
-            document.getElementById('edit-variant-price-2').value = v[1]?.basePrice ?? v[1]?.originalPrice ?? refBase;
-            document.getElementById('edit-variant-size-3').value = v[2]?.size || '120ml';
-            document.getElementById('edit-variant-price-3').value = v[2]?.basePrice ?? v[2]?.originalPrice ?? Math.round(refBase * 1.85);
-        } else {
-            editOilSection.classList.add('hidden');
-        }
+        editOilSection.classList.toggle('hidden', !hasVariants);
+        const v = product.variants || [];
+        const refBase = product.basePrice ?? product.price ?? 500;
+        const firstUnit = v[0]?.unit || defaultUnit;
+        const editVarUnitEl = document.getElementById('edit-variant-unit');
+        if (editVarUnitEl) editVarUnitEl.value = firstUnit;
+
+        document.getElementById('edit-variant-size-1').value = v[0]?.size || (isOil ? '30ml' : `1 ${firstUnit}`);
+        document.getElementById('edit-variant-price-1').value = v[0]?.basePrice ?? v[0]?.originalPrice ?? (isOil ? Math.round(refBase * 0.65) : refBase);
+        document.getElementById('edit-variant-size-2').value = v[1]?.size || (isOil ? '60ml' : '');
+        document.getElementById('edit-variant-price-2').value = v[1]?.basePrice ?? v[1]?.originalPrice ?? (isOil ? refBase : '');
+        document.getElementById('edit-variant-size-3').value = v[2]?.size || (isOil ? '120ml' : '');
+        document.getElementById('edit-variant-price-3').value = v[2]?.basePrice ?? v[2]?.originalPrice ?? (isOil ? Math.round(refBase * 1.85) : '');
     }
     editProductModalEl?.classList.remove('hidden');
 }
@@ -631,11 +643,53 @@ function renderActivityLog() {
 }
 
 // Event Wiring
+function syncCategoryVariantDefaults(catValue, unitSelectId, varUnitSelectId, toggleId, sectionId) {
+    const isOil = ['cold-pressed-oil', 'essential-oils'].includes(catValue);
+    const unitEl = document.getElementById(unitSelectId);
+    const varUnitEl = document.getElementById(varUnitSelectId);
+    const toggleEl = document.getElementById(toggleId);
+    const sectionEl = document.getElementById(sectionId);
+    if (unitEl) unitEl.value = isOil ? 'ml' : 'g';
+    if (varUnitEl) varUnitEl.value = isOil ? 'ml' : (unitEl?.value || 'g');
+    if (toggleEl) toggleEl.checked = isOil;
+    if (sectionEl) sectionEl.classList.toggle('hidden', !(toggleEl ? toggleEl.checked : isOil));
+}
+
+function applyVariantUnitPreset(prefix, unit) {
+    const presets = {
+        ml: ['30ml', '60ml', '120ml'],
+        L: ['0.5L', '1L', '2L'],
+        g: ['100g', '250g', '500g'],
+        kg: ['0.5kg', '1kg', '2kg'],
+        pc: ['1 pc', '3 pcs', '6 pcs'],
+        item: ['1 item', '2 items', '5 items'],
+        pack: ['1 pack', '2 packs', '4 packs']
+    };
+    const vals = presets[unit];
+    if (!vals) return;
+    [1, 2, 3].forEach((idx, i) => {
+        const el = document.getElementById(`${prefix}variant-size-${idx}`);
+        if (el) el.value = vals[i];
+    });
+}
+
 document.getElementById('product-category')?.addEventListener('change', (e) => {
-    document.getElementById('oil-variants-section')?.classList.toggle('hidden', !['cold-pressed-oil', 'essential-oils'].includes(e.target.value));
+    syncCategoryVariantDefaults(e.target.value, 'product-weight-unit', 'variant-unit', 'enable-variants-toggle', 'oil-variants-section');
 });
 document.getElementById('edit-product-category')?.addEventListener('change', (e) => {
-    document.getElementById('edit-oil-variants-section')?.classList.toggle('hidden', !['cold-pressed-oil', 'essential-oils'].includes(e.target.value));
+    syncCategoryVariantDefaults(e.target.value, 'edit-product-weight-unit', 'edit-variant-unit', 'edit-enable-variants-toggle', 'edit-oil-variants-section');
+});
+document.getElementById('enable-variants-toggle')?.addEventListener('change', (e) => {
+    document.getElementById('oil-variants-section')?.classList.toggle('hidden', !e.target.checked);
+});
+document.getElementById('edit-enable-variants-toggle')?.addEventListener('change', (e) => {
+    document.getElementById('edit-oil-variants-section')?.classList.toggle('hidden', !e.target.checked);
+});
+document.getElementById('variant-unit')?.addEventListener('change', (e) => {
+    applyVariantUnitPreset('', e.target.value);
+});
+document.getElementById('edit-variant-unit')?.addEventListener('change', (e) => {
+    applyVariantUnitPreset('edit-', e.target.value);
 });
 
 document.addEventListener('change', async (e) => {
@@ -777,24 +831,37 @@ function normalizeImageInput(raw) {
     return image;
 }
 
+function collectVariantPayload(prefix, price, category, fallbackUnit) {
+    const toggleEl = document.getElementById(`${prefix}enable-variants-toggle`);
+    const isOil = category === 'cold-pressed-oil' || category === 'essential-oils';
+    const enabled = toggleEl ? toggleEl.checked : isOil;
+    if (!enabled) return [];
+
+    const unit = document.getElementById(`${prefix}variant-unit`)?.value || fallbackUnit || (isOil ? 'ml' : 'g');
+    const defaults = isOil ? [Math.round(price * 0.65), price, Math.round(price * 1.85)] : [price, 0, 0];
+    const items = [];
+    for (const idx of [1, 2, 3]) {
+        const sizeVal = (document.getElementById(`${prefix}variant-size-${idx}`)?.value || '').trim();
+        const rawPrice = parseFloat(document.getElementById(`${prefix}variant-price-${idx}`)?.value);
+        const resolvedPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : (isOil ? defaults[idx - 1] : 0);
+        if (sizeVal && resolvedPrice > 0) {
+            items.push({ size: sizeVal, unit, price: resolvedPrice, originalPrice: resolvedPrice });
+        }
+    }
+    return items;
+}
+
 document.getElementById('add-product-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const category = document.getElementById('product-category').value;
     const price = parseFloat(document.getElementById('product-price').value) || 0;
-    let variants = [];
-    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
-        const s1 = document.getElementById('variant-size-1')?.value || '30ml';
-        const p1 = parseFloat(document.getElementById('variant-price-1')?.value) || Math.round(price * 0.65);
-        const s2 = document.getElementById('variant-size-2')?.value || '60ml';
-        const p2 = parseFloat(document.getElementById('variant-price-2')?.value) || price;
-        const s3 = document.getElementById('variant-size-3')?.value || '120ml';
-        const p3 = parseFloat(document.getElementById('variant-price-3')?.value) || Math.round(price * 1.85);
-        variants = [{ size: s1, unit: 'ml', price: p1, originalPrice: p1 }, { size: s2, unit: 'ml', price: p2, originalPrice: p2 }, { size: s3, unit: 'ml', price: p3, originalPrice: p3 }];
-    }
+    const weightUnit = document.getElementById('product-weight-unit')?.value || 'g';
+    const variants = collectVariantPayload('', price, category, weightUnit);
     const payload = {
         name: document.getElementById('product-name').value,
         price,
-        weight: parseInt(document.getElementById('product-weight').value) || 0,
+        weight: parseFloat(document.getElementById('product-weight').value) || 0,
+        weightUnit,
         category,
         image: normalizeImageInput(document.getElementById('product-image-filename').value),
         description: document.getElementById('product-description').value,
@@ -805,6 +872,7 @@ document.getElementById('add-product-form')?.addEventListener('submit', async (e
     if (res.ok && data.success) {
         showAlert('Product added successfully!');
         e.target.reset();
+        syncCategoryVariantDefaults(document.getElementById('product-category')?.value || 'dry-fruits', 'product-weight-unit', 'variant-unit', 'enable-variants-toggle', 'oil-variants-section');
         const addImgPreview = document.getElementById('product-image-preview-img');
         const addTextPreview = document.getElementById('product-image-preview-text');
         if (addImgPreview) { addImgPreview.src = ''; addImgPreview.style.display = 'none'; }
@@ -819,20 +887,13 @@ document.getElementById('edit-product-form')?.addEventListener('submit', async (
     const id = document.getElementById('edit-product-id').value;
     const category = document.getElementById('edit-product-category').value;
     const price = parseFloat(document.getElementById('edit-product-price').value) || 0;
-    let variants = [];
-    if (category === 'cold-pressed-oil' || category === 'essential-oils') {
-        const s1 = document.getElementById('edit-variant-size-1')?.value || '30ml';
-        const p1 = parseFloat(document.getElementById('edit-variant-price-1')?.value) || Math.round(price * 0.65);
-        const s2 = document.getElementById('edit-variant-size-2')?.value || '60ml';
-        const p2 = parseFloat(document.getElementById('edit-variant-price-2')?.value) || price;
-        const s3 = document.getElementById('edit-variant-size-3')?.value || '120ml';
-        const p3 = parseFloat(document.getElementById('edit-variant-price-3')?.value) || Math.round(price * 1.85);
-        variants = [{ size: s1, unit: 'ml', price: p1, originalPrice: p1 }, { size: s2, unit: 'ml', price: p2, originalPrice: p2 }, { size: s3, unit: 'ml', price: p3, originalPrice: p3 }];
-    }
+    const weightUnit = document.getElementById('edit-product-weight-unit')?.value || 'g';
+    const variants = collectVariantPayload('edit-', price, category, weightUnit);
     const payload = {
         name: document.getElementById('edit-product-name').value,
         price,
-        weight: parseInt(document.getElementById('edit-product-weight').value) || 0,
+        weight: parseFloat(document.getElementById('edit-product-weight').value) || 0,
+        weightUnit,
         category,
         image: normalizeImageInput(document.getElementById('edit-product-image-filename').value),
         description: document.getElementById('edit-product-description').value,

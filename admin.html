@@ -80,8 +80,20 @@
                                         <input id="product-price" required="" type="number" min="1" step="0.01" />
                                     </div>
                                     <div class="form-group">
-                                        <label for="product-weight">Weight (grams)</label>
-                                        <input id="product-weight" type="number" min="0" required />
+                                        <label for="product-weight">Weight / Quantity</label>
+                                        <div style="display:flex; gap:8px;">
+                                            <input id="product-weight" type="number" min="0" step="0.01" required style="flex:1;" />
+                                            <select id="product-weight-unit" aria-label="Quantity Unit" style="width:130px;">
+                                                <option value="g">Gram (g)</option>
+                                                <option value="kg">Kilogram (kg)</option>
+                                                <option value="ml">ML (ml)</option>
+                                                <option value="L">Liter (L)</option>
+                                                <option value="pc">1 Piece (pc)</option>
+                                                <option value="item">Item</option>
+                                                <option value="pack">Pack</option>
+                                                <option value="bottle">Bottle</option>
+                                            </select>
+                                        </div>
                                     </div>
                                     <div class="form-group">
                                         <label for="product-category">Category</label>
@@ -118,27 +130,47 @@
                                         <label for="product-description">Description</label>
                                         <textarea id="product-description" required="" rows="4"></textarea>
                                     </div>
-                                    <div class="form-group hidden" id="oil-variants-section" style="grid-column: 1 / -1; background: #fdfdfd; padding: 16px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 10px;">
-                                        <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml &amp; Prices)</label>
-                                        <small style="color: #666; display: block; margin-bottom: 12px;">Specify prices for 3 bottle sizes. If left empty, default prices will be calculated automatically.</small>
+                                    <div class="form-group" style="grid-column: 1 / -1;">
+                                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; color:#1b4332;">
+                                            <input type="checkbox" id="enable-variants-toggle" style="width:auto;" />
+                                            <span>Enable Multi-Size / Variant Options (ml, gram, kg, pc, item)</span>
+                                        </label>
+                                    </div>
+                                    <div class="form-group hidden" id="oil-variants-section" style="grid-column: 1 / -1; background: #fdfdfd; padding: 16px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-top: 4px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                                            <label style="font-weight: bold; color: #1b4332; margin:0;">Size / Pack Variants &amp; Prices</label>
+                                            <div style="display:flex; align-items:center; gap:8px;">
+                                                <label for="variant-unit" style="font-size:13px; margin:0;">Variant Unit:</label>
+                                                <select id="variant-unit" style="width:135px; padding:6px;">
+                                                    <option value="ml">ML (ml)</option>
+                                                    <option value="L">Liter (L)</option>
+                                                    <option value="g">Gram (g)</option>
+                                                    <option value="kg">Kilogram (kg)</option>
+                                                    <option value="pc">Piece (pc)</option>
+                                                    <option value="item">Item</option>
+                                                    <option value="pack">Pack</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <small style="color: #666; display: block; margin-bottom: 12px;">Enter variant sizes (e.g. 30ml, 60ml, 120ml or 250g, 500g, 1kg or 1 pc) and their PKR prices.</small>
                                         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;">
                                             <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-1" style="font-size: 13px; font-weight: 600;">Size 1</label>
+                                                <label for="variant-size-1" style="font-size: 13px; font-weight: 600;">Size / Unit 1</label>
                                                 <input type="text" id="variant-size-1" value="30ml" style="margin-bottom: 6px; width: 100%;">
                                                 <label for="variant-price-1" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-1" placeholder="e.g. 450" min="1" style="width: 100%;">
+                                                <input type="number" id="variant-price-1" placeholder="e.g. 450" min="1" step="0.01" style="width: 100%;">
                                             </div>
                                             <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-2" style="font-size: 13px; font-weight: 600;">Size 2</label>
+                                                <label for="variant-size-2" style="font-size: 13px; font-weight: 600;">Size / Unit 2</label>
                                                 <input type="text" id="variant-size-2" value="60ml" style="margin-bottom: 6px; width: 100%;">
                                                 <label for="variant-price-2" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-2" placeholder="e.g. 850" min="1" style="width: 100%;">
+                                                <input type="number" id="variant-price-2" placeholder="e.g. 850" min="1" step="0.01" style="width: 100%;">
                                             </div>
                                             <div style="background: #fff; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                                                <label for="variant-size-3" style="font-size: 13px; font-weight: 600;">Size 3</label>
+                                                <label for="variant-size-3" style="font-size: 13px; font-weight: 600;">Size / Unit 3</label>
                                                 <input type="text" id="variant-size-3" value="120ml" style="margin-bottom: 6px; width: 100%;">
                                                 <label for="variant-price-3" style="font-size: 13px; font-weight: 600;">Price (PKR)</label>
-                                                <input type="number" id="variant-price-3" placeholder="e.g. 1600" min="1" style="width: 100%;">
+                                                <input type="number" id="variant-price-3" placeholder="e.g. 1600" min="1" step="0.01" style="width: 100%;">
                                             </div>
                                         </div>
                                     </div>
@@ -337,8 +369,20 @@
                     <input id="edit-product-price" type="number" min="1" step="0.01" required>
                 </div>
                 <div class="form-group">
-                    <label for="edit-product-weight">Weight (grams)</label>
-                    <input id="edit-product-weight" type="number" min="0" required>
+                    <label for="edit-product-weight">Weight / Quantity</label>
+                    <div style="display:flex; gap:8px;">
+                        <input id="edit-product-weight" type="number" min="0" step="0.01" required style="flex:1;">
+                        <select id="edit-product-weight-unit" aria-label="Edit Quantity Unit" style="width:130px;">
+                            <option value="g">Gram (g)</option>
+                            <option value="kg">Kilogram (kg)</option>
+                            <option value="ml">ML (ml)</option>
+                            <option value="L">Liter (L)</option>
+                            <option value="pc">1 Piece (pc)</option>
+                            <option value="item">Item</option>
+                            <option value="pack">Pack</option>
+                            <option value="bottle">Bottle</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="form-group">
                     <label for="edit-product-category">Category</label>
@@ -374,26 +418,46 @@
                     <label for="edit-product-description">Description</label>
                     <textarea id="edit-product-description" rows="4" required></textarea>
                 </div>
+                <div class="form-group">
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; color:#1b4332;">
+                        <input type="checkbox" id="edit-enable-variants-toggle" style="width:auto;" />
+                        <span>Enable Multi-Size / Variant Options (ml, gram, kg, pc, item)</span>
+                    </label>
+                </div>
                 <div class="form-group hidden" id="edit-oil-variants-section" style="background: #fdfdfd; padding: 14px; border-radius: 8px; border: 1.5px dashed #7BC142; margin-bottom: 15px;">
-                    <label style="font-weight: bold; color: #1b4332; margin-bottom: 6px; display: block;">Oil Size Options (3 Sizes in ml &amp; Prices)</label>
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                        <label style="font-weight: bold; color: #1b4332; margin:0;">Size / Pack Variants &amp; Prices</label>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <label for="edit-variant-unit" style="font-size:12px; margin:0;">Variant Unit:</label>
+                            <select id="edit-variant-unit" style="width:130px; padding:5px;">
+                                <option value="ml">ML (ml)</option>
+                                <option value="L">Liter (L)</option>
+                                <option value="g">Gram (g)</option>
+                                <option value="kg">Kilogram (kg)</option>
+                                <option value="pc">Piece (pc)</option>
+                                <option value="item">Item</option>
+                                <option value="pack">Pack</option>
+                            </select>
+                        </div>
+                    </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
                         <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-1" style="font-size: 12px; font-weight: 600;">Size 1</label>
+                            <label for="edit-variant-size-1" style="font-size: 12px; font-weight: 600;">Size / Unit 1</label>
                             <input type="text" id="edit-variant-size-1" value="30ml" style="margin-bottom: 4px; width: 100%;">
                             <label for="edit-variant-price-1" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-1" min="1" style="width: 100%;">
+                            <input type="number" id="edit-variant-price-1" min="1" step="0.01" style="width: 100%;">
                         </div>
                         <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-2" style="font-size: 12px; font-weight: 600;">Size 2</label>
+                            <label for="edit-variant-size-2" style="font-size: 12px; font-weight: 600;">Size / Unit 2</label>
                             <input type="text" id="edit-variant-size-2" value="60ml" style="margin-bottom: 4px; width: 100%;">
                             <label for="edit-variant-price-2" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-2" min="1" style="width: 100%;">
+                            <input type="number" id="edit-variant-price-2" min="1" step="0.01" style="width: 100%;">
                         </div>
                         <div style="background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #e0e0e0;">
-                            <label for="edit-variant-size-3" style="font-size: 12px; font-weight: 600;">Size 3</label>
+                            <label for="edit-variant-size-3" style="font-size: 12px; font-weight: 600;">Size / Unit 3</label>
                             <input type="text" id="edit-variant-size-3" value="120ml" style="margin-bottom: 4px; width: 100%;">
                             <label for="edit-variant-price-3" style="font-size: 12px; font-weight: 600;">Price (PKR)</label>
-                            <input type="number" id="edit-variant-price-3" min="1" style="width: 100%;">
+                            <input type="number" id="edit-variant-price-3" min="1" step="0.01" style="width: 100%;">
                         </div>
                     </div>
                 </div>
@@ -405,6 +469,6 @@
         </div>
     </div>
 
-    <script type="module" src="/admin.js?v=1.0.0"></script>
+    <script type="module" src="/admin.js?v=1.1.0"></script>
 </body>
 </html>

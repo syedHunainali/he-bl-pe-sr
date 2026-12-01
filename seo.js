@@ -107,6 +107,92 @@ function escapeHtml(str) {
 
 const SSR_MISSING_IMG_SVG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Crect width='260' height='180' fill='%23eef1ee'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23777' font-family='sans-serif' font-size='14'%3EMubarak Pansar%3C/text%3E%3C/svg%3E";
 
+function formatProductUnitBadge(p) {
+  if (p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0) {
+    return '';
+  }
+  const w = Number(p.weight || 0);
+  if (!Number.isFinite(w) || w <= 0) return '';
+  const unit = String(p.weightUnit || 'g').trim();
+  if (unit === 'pc') return `<span class="product-weight">(${w} ${w === 1 ? 'pc' : 'pcs'})</span>`;
+  if (unit === 'item' || unit === 'pack' || unit === 'bottle') {
+    return `<span class="product-weight">(${w} ${escapeHtml(unit)}${w === 1 ? '' : 's'})</span>`;
+  }
+  return `<span class="product-weight">(${w}${escapeHtml(unit)})</span>`;
+}
+
+function getEffectiveProductPrice(p) {
+  const hasVariants = p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0;
+  const firstVar = hasVariants ? p.variants[0] : null;
+  return Number(firstVar ? (firstVar.salePrice ?? firstVar.originalPrice ?? firstVar.basePrice) : (p.salePrice ?? p.price ?? 0));
+}
+
+function buildProductSchemaObject(p, canonicalUrl) {
+  const salePrice = getEffectiveProductPrice(p);
+  const imgUrl = p.image && p.image.startsWith('http') ? p.image : `${SITE_URL}${p.image || '/banners/logo.png'}`;
+  const cleanDesc = p.description
+    ? p.description.replace(/["<>]/g, "'").slice(0, 155)
+    : `Buy ${p.name} online from Mubarak Pansar in Karachi, Pakistan.`;
+  const shippingCost = salePrice >= 2000 ? '0.00' : '200.00';
+
+  return {
+    '@type': 'Product',
+    name: p.name,
+    image: [imgUrl],
+    description: cleanDesc,
+    sku: p.id,
+    brand: { '@type': 'Brand', name: 'Mubarak Pansar' },
+    offers: {
+      '@type': 'Offer',
+      url: canonicalUrl,
+      priceCurrency: 'PKR',
+      price: salePrice.toFixed(2),
+      priceValidUntil: '2027-12-31',
+      itemCondition: 'https://schema.org/NewCondition',
+      availability: 'https://schema.org/InStock',
+      shippingDetails: {
+        '@type': 'OfferShippingDetails',
+        shippingRate: {
+          '@type': 'MonetaryAmount',
+          value: shippingCost,
+          currency: 'PKR'
+        },
+        shippingDestination: {
+          '@type': 'DefinedRegion',
+          addressCountry: 'PK'
+        }
+      },
+      hasMerchantReturnPolicy: {
+        '@type': 'MerchantReturnPolicy',
+        applicableCountry: 'PK',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+        merchantReturnDays: 7,
+        url: `${SITE_URL}/returns-policy`
+      },
+      seller: { '@type': 'Organization', name: 'Mubarak Pansar' }
+    }
+  };
+}
+
+function buildProductListSchema(products, listName) {
+  if (!Array.isArray(products) || products.length === 0) return '';
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: listName,
+    itemListElement: products.map((p, index) => {
+      const productUrl = `${SITE_URL}/product/${p.category}/${p.id}`;
+      return {
+        '@type': 'ListItem',
+        position: index + 1,
+        url: productUrl,
+        item: buildProductSchemaObject(p, productUrl)
+      };
+    })
+  };
+  return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
+}
+
 function renderSsrProductCards(products) {
   if (!Array.isArray(products) || products.length === 0) {
     return '<p style="text-align: center; color: #666; padding: 20px 0;">No products found in this category.</p>';
@@ -118,7 +204,7 @@ function renderSsrProductCards(products) {
     const safeId = escapeHtml(p.id);
     const url = `/${safeCat}`.startsWith('/product') ? '#' : `/product/${safeCat}/${safeId}`;
     const imgSrc = escapeHtml(p.image || '/banners/logo.png');
-    const weightDisplay = p.weight ? `<span class="product-weight">(${p.weight}g)</span>` : '';
+    const weightDisplay = formatProductUnitBadge(p);
     const hasVariants = p.hasVariants && Array.isArray(p.variants) && p.variants.length > 0;
     const firstVar = hasVariants ? p.variants[0] : null;
     const salePrice = Number(firstVar ? (firstVar.salePrice ?? firstVar.originalPrice ?? firstVar.basePrice) : (p.salePrice ?? p.price ?? 0));
@@ -228,12 +314,13 @@ export function renderPageWithMeta(urlPath, store) {
 
   // 1. Homepage (/) -> Inject first 24 SSR products into #all-products-grid to keep HTML compact & CWV fast
   if (cleanPath === '/') {
-    const allProducts = store.getAllProducts();
-    const ssrHomeGrid = renderSsrProductCards(allProducts.slice(0, 24));
+    const featuredProducts = store.getAllProducts().slice(0, 24);
+    const ssrHomeGrid = renderSsrProductCards(featuredProducts);
     html = html.replace(
       '<div class="product-grid" id="all-products-grid"></div>',
       `<div class="product-grid" id="all-products-grid">${ssrHomeGrid}</div>`
     );
+    structuredData = buildProductListSchema(featuredProducts, 'Mubarak Pansar Featured Products');
   }
   // 2. Category & Custom Formula pages (/:slug)
   else if (CATEGORY_SLUGS.has(maybeCatSlug)) {
@@ -249,6 +336,7 @@ export function renderPageWithMeta(urlPath, store) {
         `<div class="product-grid" id="${maybeCatSlug}-grid"></div>`,
         `<div class="product-grid" id="${maybeCatSlug}-grid">${ssrCatGrid}</div>`
       );
+      structuredData = buildProductListSchema(catProducts, meta.h1);
     }
   }
   // 3. Product detail pages (/product/:category/:id)
@@ -290,7 +378,7 @@ export function renderPageWithMeta(urlPath, store) {
             <img src="${escapeHtml(product.image || '/banners/logo.png')}" alt="${safeName} – Mubarak Pansar" loading="eager" decoding="async" />
           </div>
           <div class="product-detail-info">
-            <h1>${safeName}${product.weight ? `<span class="product-weight">(${product.weight}g)</span>` : ''}</h1>
+            <h1>${safeName}${formatProductUnitBadge(product)}</h1>
             ${variantsHtml}
             <div class="product-price">
               <span class="price-sale">Rs.${displaySalePrice.toFixed(2)}</span>
@@ -314,33 +402,11 @@ export function renderPageWithMeta(urlPath, store) {
         `<div class="container" id="product-detail-content">${productDetailHtml}</div>`
       );
 
-      structuredData = `
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org/",
-      "@type": "Product",
-      "name": ${JSON.stringify(product.name)},
-      "image": [${JSON.stringify(ogImage)}],
-      "description": ${JSON.stringify(cleanDescText)},
-      "sku": ${JSON.stringify(product.id)},
-      "brand": {
-        "@type": "Brand",
-        "name": "Mubarak Pansar"
-      },
-      "offers": {
-        "@type": "Offer",
-        "url": ${JSON.stringify(canonicalUrl)},
-        "priceCurrency": "PKR",
-        "price": "${displaySalePrice.toFixed(2)}",
-        "priceValidUntil": "2027-12-31",
-        "availability": "https://schema.org/InStock",
-        "seller": {
-          "@type": "Organization",
-          "name": "Mubarak Pansar"
-        }
-      }
-    }
-    </script>`;
+      const productSchemaObj = {
+        '@context': 'https://schema.org/',
+        ...buildProductSchemaObject(product, canonicalUrl)
+      };
+      structuredData = `\n    <script type="application/ld+json">\n    ${JSON.stringify(productSchemaObj, null, 2)}\n    </script>`;
     } else {
       statusCode = 404;
       isNoindex = true;

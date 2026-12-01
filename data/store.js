@@ -392,8 +392,13 @@ export class DataStore {
     const { markupPct, discountPct } = this.getDiscountRatesForProduct(p);
     const originalPrice = Math.round(basePrice * (1 + markupPct / 100) * 100) / 100;
     const salePrice = Math.round(originalPrice * (1 - discountPct / 100) * 100) / 100;
-    const weight = parseInt(p.weight || 0);
-    const pricePerGram = weight > 0 ? (salePrice / weight) : 0;
+    const weight = parseFloat(p.weight || 0) || 0;
+    const isOil = this.isOilCategory(p.category);
+    const weightUnit = (typeof p.weightUnit === 'string' && p.weightUnit.trim())
+      ? p.weightUnit.trim()
+      : (isOil ? 'ml' : 'g');
+    const gramsForFormula = weightUnit === 'kg' ? weight * 1000 : (weightUnit === 'g' ? weight : 0);
+    const pricePerGram = gramsForFormula > 0 ? (salePrice / gramsForFormula) : 0;
 
     // Clean image path to eliminate double /images/ or missing slashes
     let cleanImage = (p.image || '').trim();
@@ -403,48 +408,50 @@ export class DataStore {
     }
 
     let variants = p.variants;
-    // If it's an oil and doesn't have custom variants specified yet, generate standard 3 sizes (30ml, 60ml, 120ml)
-    if (this.isOilCategory(p.category)) {
-      if (!Array.isArray(variants) || variants.length === 0) {
-        const refBase = basePrice > 0 ? basePrice : 500;
-        const ratios = [
-          { size: '30ml', factor: 0.65 },
-          { size: '60ml', factor: 1.0 },
-          { size: '120ml', factor: 1.85 }
-        ];
-        variants = ratios.map(r => {
-          const vBase = Math.round(refBase * r.factor);
-          const vOrig = Math.round(vBase * (1 + markupPct / 100));
-          const vSale = Math.round(vOrig * (1 - discountPct / 100));
-          return {
-            size: r.size,
-            unit: 'ml',
-            basePrice: vBase,
-            originalPrice: vOrig,
-            salePrice: vSale
-          };
-        });
-      } else {
-        // Normalize existing variants safely without compounding markup
-        variants = variants.map(v => {
-          const vBase = parseFloat(v.basePrice ?? v.originalPrice ?? v.price ?? 0);
-          const vOrig = Math.round(vBase * (1 + markupPct / 100));
-          const vSale = Math.round(vOrig * (1 - discountPct / 100));
-          return {
-            size: v.size ? (v.size.toString().includes('ml') ? v.size.toString() : `${v.size}ml`) : '30ml',
-            unit: 'ml',
-            basePrice: vBase,
-            originalPrice: vOrig,
-            salePrice: vSale
-          };
-        });
-      }
+    // If explicit variants exist on any category (oil, kg/g/pc/item), preserve them without overwriting unit
+    if (Array.isArray(variants) && variants.length > 0) {
+      variants = variants.map(v => {
+        const vBase = parseFloat(v.basePrice ?? v.originalPrice ?? v.price ?? 0);
+        const vOrig = Math.round(vBase * (1 + markupPct / 100));
+        const vSale = Math.round(vOrig * (1 - discountPct / 100));
+        const vUnit = (typeof v.unit === 'string' && v.unit.trim()) ? v.unit.trim() : weightUnit;
+        const rawSize = String(v.size || '').trim();
+        return {
+          size: rawSize || `1 ${vUnit}`,
+          unit: vUnit,
+          basePrice: vBase,
+          originalPrice: vOrig,
+          salePrice: vSale
+        };
+      });
+    } else if (isOil) {
+      // Auto-generate standard 3 sizes (30ml, 60ml, 120ml) only if an oil has no variants yet
+      const refBase = basePrice > 0 ? basePrice : 500;
+      const ratios = [
+        { size: '30ml', factor: 0.65 },
+        { size: '60ml', factor: 1.0 },
+        { size: '120ml', factor: 1.85 }
+      ];
+      variants = ratios.map(r => {
+        const vBase = Math.round(refBase * r.factor);
+        const vOrig = Math.round(vBase * (1 + markupPct / 100));
+        const vSale = Math.round(vOrig * (1 - discountPct / 100));
+        return {
+          size: r.size,
+          unit: 'ml',
+          basePrice: vBase,
+          originalPrice: vOrig,
+          salePrice: vSale
+        };
+      });
     }
 
     return {
       ...p,
       price: basePrice,
       basePrice,
+      weight,
+      weightUnit,
       image: cleanImage || p.image,
       originalPrice,
       salePrice,
@@ -491,7 +498,8 @@ export class DataStore {
               name: f.name?.stringValue || '',
               category: f.category?.stringValue || '',
               price: parseFloat(f.price?.integerValue || f.price?.doubleValue || 0),
-              weight: parseInt(f.weight?.integerValue || f.weight?.doubleValue || 0),
+              weight: parseFloat(f.weight?.doubleValue || f.weight?.integerValue || 0),
+              weightUnit: f.weightUnit?.stringValue || '',
               description: desc,
               image: img,
               addedAt: d.createTime || new Date().toISOString()
@@ -755,11 +763,13 @@ export class DataStore {
     if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
     try {
       const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/products/${p.id}?key=${FIREBASE_API_KEY}`;
+      const weightVal = Number(p.weight || 0);
       const fields = {
         name: { stringValue: p.name || '' },
         category: { stringValue: p.category || '' },
         price: { integerValue: String(Math.round(p.basePrice ?? p.price ?? 0)) },
-        weight: { integerValue: String(p.weight || 0) },
+        weight: Number.isInteger(weightVal) ? { integerValue: String(weightVal) } : { doubleValue: weightVal },
+        weightUnit: { stringValue: p.weightUnit || (this.isOilCategory(p.category) ? 'ml' : 'g') },
         description: { stringValue: p.description || '' },
         image: { stringValue: p.image || '' }
       };
