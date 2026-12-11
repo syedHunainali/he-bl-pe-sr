@@ -294,6 +294,10 @@ function validateProductPayload(body, isUpdate = false) {
     if (/^(javascript|data:text|vbscript):/i.test(img)) return 'Invalid product image path';
   }
 
+  if (body.featured !== undefined && typeof body.featured !== 'boolean') {
+    return 'Featured status must be a boolean';
+  }
+
   let hasPositiveVariant = false;
   if (Array.isArray(body.variants) && body.variants.length > 0) {
     for (const v of body.variants) {
@@ -306,6 +310,13 @@ function validateProductPayload(body, isUpdate = false) {
         return `Unsupported variant unit "${v.unit}"`;
       }
       hasPositiveVariant = true;
+    }
+  }
+
+  if (body.homeOrder !== undefined && body.homeOrder !== null && body.homeOrder !== '') {
+    const ho = Number(body.homeOrder);
+    if (!Number.isInteger(ho) || ho < 0 || ho > 99999) {
+      return 'Homepage position number must be a non-negative integer';
     }
   }
 
@@ -656,6 +667,23 @@ app.put('/api/admin/products/:id', authenticateToken, adminWriteLimiter, async (
   res.json({ success: true, product: updated });
 });
 
+// Update Product Homepage Position # (auto-exchanges if taken) & Featured Status
+app.put('/api/admin/products/:id/home-display', authenticateToken, adminWriteLimiter, async (req, res) => {
+  const { featured, homeOrder } = req.body || {};
+  if (homeOrder !== undefined && homeOrder !== null && homeOrder !== '') {
+    const n = Number(homeOrder);
+    if (!Number.isInteger(n) || n < 0 || n > 99999) {
+      return res.status(400).json({ error: 'Position number must be a positive integer (1 or higher)' });
+    }
+  }
+  const result = store.updateProductHomeDisplay(req.params.id, { featured, homeOrder }, req.user.email);
+  if (!result) {
+    return res.status(404).json({ error: 'Product not found' });
+  }
+  await store.flushPendingSaves();
+  res.json({ success: true, product: result.product, swappedWith: result.swappedWith });
+});
+
 // Delete Product
 app.delete('/api/admin/products/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
   const deleted = store.deleteProduct(req.params.id, req.user.email);
@@ -792,18 +820,21 @@ app.put('/api/admin/appointments/:id', authenticateToken, adminWriteLimiter, asy
 // Categories Admin
 app.post('/api/admin/categories', authenticateToken, adminWriteLimiter, async (req, res) => {
   const { name, slug } = req.body || {};
-  if (!name || !slug) {
-    return res.status(400).json({ error: 'Name and slug required' });
+  const result = store.addCategory(name, slug, req.user.email);
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
   }
-  const cat = store.addCategory(name, slug, req.user.email);
   await store.flushPendingSaves();
-  res.json({ success: true, category: cat });
+  res.status(201).json({ success: true, category: result.category });
 });
 
 app.delete('/api/admin/categories/:id', authenticateToken, adminWriteLimiter, async (req, res) => {
   const deleted = store.deleteCategory(req.params.id, req.user.email);
+  if (!deleted) {
+    return res.status(404).json({ error: 'Category not found' });
+  }
   await store.flushPendingSaves();
-  res.json({ success: deleted });
+  res.json({ success: true });
 });
 
 // Admins Management (Super Admin only)

@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Admin Panel | Mubarak Pansar</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="stylesheet" href="/styles.css?v=2.6.0" />
+    <link rel="stylesheet" href="/styles.css?v=2.9.0" />
 </head>
 <body>
     <div class="modal-overlay hidden" id="custom-modal">
@@ -108,6 +108,16 @@
                                             <option value="essential-oils">Essential Oils</option>
                                             <option value="herbs">Herbs</option>
                                         </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="product-home-order">Homepage Position # (Optional)</label>
+                                        <input id="product-home-order" type="number" min="1" step="1" placeholder="e.g. 1 (auto-swaps if taken)" />
+                                    </div>
+                                    <div class="form-group" style="display:flex; align-items:flex-end;">
+                                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; color:#1b4332; margin-bottom:10px;">
+                                            <input type="checkbox" id="product-featured" style="width:auto;" />
+                                            <span>Show in Featured Products on Home</span>
+                                        </label>
                                     </div>
                                     <div class="form-group" style="grid-column: 1 / -1;">
                                         <label for="product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
@@ -398,6 +408,16 @@
                         <option value="herbs">Herbs</option>
                     </select>
                 </div>
+                <div class="form-group" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; align-items:end;">
+                    <div>
+                        <label for="edit-product-home-order">Homepage Position #</label>
+                        <input id="edit-product-home-order" type="number" min="1" step="1" placeholder="Optional (exchanges if taken)">
+                    </div>
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; color:#1b4332; padding-bottom:10px; margin:0;">
+                        <input type="checkbox" id="edit-product-featured" style="width:auto;" />
+                        <span>Featured on Home</span>
+                    </label>
+                </div>
                 <div class="form-group">
                     <label for="edit-product-image-file" style="font-weight: 600; color: #1b4332; display: flex; align-items: center; justify-content: space-between;">
                         <span>Product Image (Upload File - Auto WebP)</span>
@@ -469,6 +489,6 @@
         </div>
     </div>
 
-    <script type="module" src="/admin.js?v=1.1.0"></script>
+    <script type="module" src="/admin.js?v=1.2.0"></script>
 </body>
 </html>

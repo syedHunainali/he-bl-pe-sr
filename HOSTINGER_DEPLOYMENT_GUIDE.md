@@ -5,7 +5,7 @@ This guide walks you through deploying the modernized **Mubarak Pansar** Node.js
 ---
 
 ## Prerequisites
-- Node.js version 18.x or 20.x LTS.
+- Node.js version 18.x or 20.x LTS for the standard deployment. Node.js 24.7+ is required when enabling post-quantum order encryption.
 - The project files from this directory.
 
 ---
@@ -29,13 +29,18 @@ This guide walks you through deploying the modernized **Mubarak Pansar** Node.js
      SUPER_ADMIN_PASSWORD=<your-strong-admin-password>
      FIREBASE_PROJECT_ID=<your-firebase-project-id>
      FIREBASE_API_KEY=<your-firebase-api-key>
+     PQ_ENCRYPTION_PRIVATE_KEY_B64=<server-only-ml-kem-768-private-key>
+     PQ_ENCRYPTION_KEY_ID=primary
+     PQ_ENCRYPTION_REQUIRED=true
      ```
+
+   Generate the private key locally with `npm run generate:pq-key`. Copy only the printed `PQ_ENCRYPTION_PRIVATE_KEY_B64` value into the server environment; never commit it or send it to the browser.
 
 3. **Enable Node.js Application in hPanel**:
    - In hPanel, search for **Node.js** or look under **Advanced** > **Node.js**.
    - Click **Create Application**.
    - Set:
-     - **Node.js Version**: 18.x or 20.x
+     - **Node.js Version**: 24.7+ when post-quantum encryption is enabled; otherwise 18.x or 20.x
      - **Application mode**: Production
      - **Application root**: Path to your uploaded folder (e.g. `/home/u123456789/domains/mubarakpansar.store/public_html`)
      - **Application startup file**: `server.js`

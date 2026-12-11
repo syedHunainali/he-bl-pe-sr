@@ -2546,6 +2546,102 @@ body {
     line-height: 1.5;
 }
 
+.home-seo-section {
+    background: #f8faf7;
+    border-top: 1px solid #e3ece0;
+    padding: 40px 0 48px;
+}
+
+.home-seo-section h2 {
+    font-size: clamp(20px, 3vw, 26px);
+    color: #1b4332;
+    margin-bottom: 12px;
+    text-align: center;
+}
+
+.home-seo-intro {
+    max-width: 880px;
+    margin: 0 auto 28px;
+    text-align: center;
+    color: #3a4a3f;
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+.home-seo-intro a,
+.home-faq-item a {
+    color: #1f7a24;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
+.home-faq-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+}
+
+.home-faq-item {
+    background: #ffffff;
+    border: 1px solid #dfe9dc;
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.home-faq-item h3 {
+    font-size: 16px;
+    color: #1b4332;
+    margin-bottom: 8px;
+}
+
+.home-faq-item p {
+    font-size: 14px;
+    color: #4a594e;
+    line-height: 1.55;
+    margin: 0;
+}
+
+/* Featured Products Section on Home */
+.featured-products {
+    background: #f6faf4;
+    border-top: 1px solid #e3efe0;
+    border-bottom: 1px solid #e3efe0;
+}
+
+.admin-order-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 14px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+.admin-order-badge {
+    display: inline-block;
+    background: #1b4332;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.admin-featured-pill {
+    display: inline-block;
+    background: #e8f5e9;
+    color: #1f7a24;
+    border: 1px solid #a5d6a7;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
 @media print {
     .floating-whatsapp-btn,
     .floating-appointment-btn,

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getStore } from '@netlify/blobs';
+import { assertPqEncryptionReady, decryptJson, encryptJson, getPqEncryptionStatus, isPqEncryptionEnabled } from './pq-crypto.js';
 
 const __dirname = (typeof import.meta !== 'undefined' && import.meta.url)
   ? path.dirname(fileURLToPath(import.meta.url))
@@ -140,12 +141,21 @@ const DEFAULT_SETTINGS = {
   },
   announcementBar: {
     enabled: true,
-    text: 'Free Shipping Above Rs. 2,000 | Rs. 200 Delivery Below Rs. 2,000',
+    text: '12.12 MEGA SALE IS LIVE! Shop Pure Dry Fruits, Honey, Herbal Teas & Oils | Free Shipping Above Rs. 2,000',
     backgroundColor: '#1f7a24',
     textColor: '#ffffff',
     backgroundImage: ''
   },
   heroSlides: [
+    {
+      id: 'slide-12-12',
+      desktopImage: '/banners/Banner-12-12.jpg',
+      mobileImage: '/banners/MBanner-12-12.jpg',
+      alt: 'Mubarak Pansar 12.12 Mega Sale Banner',
+      ctaText: 'Shop 12.12 Deals',
+      ctaUrl: '/dry-fruits',
+      ctaClass: 'btn'
+    },
     {
       id: 'slide-1',
       desktopImage: '/banners/Banner1.webp',
@@ -191,8 +201,9 @@ const DEFAULT_SETTINGS = {
 
 export class DataStore {
   constructor() {
+    assertPqEncryptionReady();
     this.products = readJsonFile('products_cache.json', []);
-    this.orders = readJsonFile('orders.json', []);
+    this.orders = this.decryptStoredOrders(readJsonFile('orders.json', []));
     this.appointments = readJsonFile('appointments.json', []);
     this.categories = readJsonFile('categories.json', DEFAULT_CATEGORIES);
     this.admins = readJsonFile('admins.json', []);
@@ -210,6 +221,7 @@ export class DataStore {
     this._initPromise = null;
     this._lastProductsRev = null;
     this._lastSettingsRev = null;
+    this._lastCategoriesRev = null;
     this._lastMetaCheckAt = 0;
     this._metaCheckPromise = null;
     if (!IS_SERVERLESS) {
@@ -217,9 +229,28 @@ export class DataStore {
         console.warn('Firestore initial sync notice:', err.message);
       });
     }
+
+    const pqStatus = getPqEncryptionStatus();
+    if (!pqStatus.enabled) console.warn('[SECURITY] PQ order encryption is disabled; set PQ_ENCRYPTION_REQUIRED=true after configuring the key.');
   }
 
-  async saveStoreMetaToFirestore({ productsChanged = false, settingsChanged = false } = {}) {
+  decryptStoredOrders(orders) {
+    if (!Array.isArray(orders)) return [];
+    return orders.map(order => {
+      if (!order?.encryptedPayload) return order;
+      const decrypted = decryptJson(order.encryptedPayload);
+      return { ...decrypted, id: order.id || decrypted.id };
+    });
+  }
+
+  writeOrdersToStorage() {
+    const storedOrders = isPqEncryptionEnabled()
+      ? this.orders.map(order => ({ id: order.id, encryptedPayload: encryptJson(order) }))
+      : this.orders;
+    writeJsonFile('orders.json', storedOrders);
+  }
+
+  async saveStoreMetaToFirestore({ productsChanged = false, settingsChanged = false, categoriesChanged = false } = {}) {
     if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
     const rev = String(Date.now());
     const fields = {};
@@ -234,6 +265,12 @@ export class DataStore {
       fields.settingsRev = { stringValue: rev };
       fields.settingsJson = { stringValue: JSON.stringify(this.settings) };
       maskParams.push('updateMask.fieldPaths=settingsRev', 'updateMask.fieldPaths=settingsJson');
+    }
+    if (categoriesChanged) {
+      this._lastCategoriesRev = rev;
+      fields.categoriesRev = { stringValue: rev };
+      fields.categoriesJson = { stringValue: JSON.stringify(this.categories) };
+      maskParams.push('updateMask.fieldPaths=categoriesRev', 'updateMask.fieldPaths=categoriesJson');
     }
     if (maskParams.length === 0) return;
     this._lastMetaCheckAt = Date.now();
@@ -263,7 +300,9 @@ export class DataStore {
       const f = doc.fields || {};
       const remoteSettingsRev = f.settingsRev?.stringValue || null;
       const remoteProductsRev = f.productsRev?.stringValue || null;
+      const remoteCategoriesRev = f.categoriesRev?.stringValue || null;
       const settingsRaw = f.settingsJson?.stringValue || '';
+      const categoriesRaw = f.categoriesJson?.stringValue || '';
 
       let needNormalize = false;
       if (remoteSettingsRev && remoteSettingsRev !== this._lastSettingsRev) {
@@ -273,6 +312,19 @@ export class DataStore {
             const parsed = JSON.parse(settingsRaw);
             this.settings = this.mergeSettings(DEFAULT_SETTINGS, parsed);
             needNormalize = true;
+          } catch { /* ignore */ }
+        }
+      }
+
+      if (remoteCategoriesRev && remoteCategoriesRev !== this._lastCategoriesRev) {
+        this._lastCategoriesRev = remoteCategoriesRev;
+        if (categoriesRaw) {
+          try {
+            const parsedCats = JSON.parse(categoriesRaw);
+            if (Array.isArray(parsedCats) && parsedCats.length > 0) {
+              this.categories = parsedCats;
+              writeJsonFile('categories.json', this.categories);
+            }
           } catch { /* ignore */ }
         }
       }
@@ -312,7 +364,8 @@ export class DataStore {
         if (blobStore) {
           const keys = [
             ['products_cache.json', v => { if (Array.isArray(v) && v.length) this.products = v; }],
-            ['orders.json', v => { if (Array.isArray(v)) this.orders = v; }],
+            ['categories.json', v => { if (Array.isArray(v) && v.length) this.categories = v; }],
+            ['orders.json', v => { if (Array.isArray(v)) this.orders = this.decryptStoredOrders(v); }],
             ['appointments.json', v => { if (Array.isArray(v)) this.appointments = v; }],
             ['admins.json', v => { if (Array.isArray(v)) this.admins = v; }],
             ['activity.json', v => { if (Array.isArray(v)) this.activityLog = v; }],
@@ -446,12 +499,17 @@ export class DataStore {
       });
     }
 
+    const parsedHomeOrder = Number(p.homeOrder);
+    const homeOrder = (Number.isInteger(parsedHomeOrder) && parsedHomeOrder > 0) ? parsedHomeOrder : null;
+
     return {
       ...p,
       price: basePrice,
       basePrice,
       weight,
       weightUnit,
+      featured: Boolean(p.featured),
+      homeOrder,
       image: cleanImage || p.image,
       originalPrice,
       salePrice,
@@ -493,6 +551,7 @@ export class DataStore {
             let img = f.image?.stringValue || '/banners/logo.png';
             if (!img.startsWith('/')) img = '/' + img;
 
+            const rawOrder = parseInt(f.homeOrder?.integerValue || f.homeOrder?.doubleValue || 0, 10);
             const p = {
               id: id,
               name: f.name?.stringValue || '',
@@ -500,6 +559,8 @@ export class DataStore {
               price: parseFloat(f.price?.integerValue || f.price?.doubleValue || 0),
               weight: parseFloat(f.weight?.doubleValue || f.weight?.integerValue || 0),
               weightUnit: f.weightUnit?.stringValue || '',
+              featured: Boolean(f.featured?.booleanValue),
+              homeOrder: rawOrder > 0 ? rawOrder : null,
               description: desc,
               image: img,
               addedAt: d.createTime || new Date().toISOString()
@@ -536,6 +597,7 @@ export class DataStore {
     if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
     try {
       let orders = [];
+      let hasPlaintextOrders = false;
       let pageToken = '';
       do {
         const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/orders?pageSize=100&key=${FIREBASE_API_KEY}${pageToken ? '&pageToken=' + pageToken : ''}`;
@@ -550,6 +612,31 @@ export class DataStore {
           for (const d of data.documents) {
             const id = d.name.split('/').pop();
             const f = d.fields || {};
+
+            const encryptedFields = f.encryptedPayload?.mapValue?.fields;
+            if (encryptedFields) {
+              const decrypted = decryptJson({
+                version: Number(encryptedFields.version?.integerValue || 0),
+                algorithm: encryptedFields.algorithm?.stringValue || '',
+                keyId: encryptedFields.keyId?.stringValue || '',
+                kemCiphertext: encryptedFields.kemCiphertext?.stringValue || '',
+                iv: encryptedFields.iv?.stringValue || '',
+                authTag: encryptedFields.authTag?.stringValue || '',
+                ciphertext: encryptedFields.ciphertext?.stringValue || ''
+              });
+              orders.push({
+                ...decrypted,
+                id,
+                date: f.date?.stringValue || decrypted.date,
+                status: f.status?.stringValue || decrypted.status || 'pending',
+                assignedTo: f.assignedTo?.stringValue || decrypted.assignedTo || null,
+                fulfilledAt: f.fulfilledAt?.stringValue || decrypted.fulfilledAt || null,
+                fulfilledBy: f.fulfilledBy?.stringValue || decrypted.fulfilledBy || null
+              });
+              continue;
+            }
+
+            hasPlaintextOrders = true;
             
             const customerField = f.customer?.mapValue?.fields || {};
             const customer = {
@@ -582,6 +669,8 @@ export class DataStore {
               customer,
               items,
               paymentMethod: f.paymentMethod?.stringValue || 'Cash on Delivery',
+              subtotal: parseFloat(f.subtotal?.integerValue || f.subtotal?.doubleValue || 0),
+              shipping: parseFloat(f.shipping?.integerValue || f.shipping?.doubleValue || 0),
               total: parseFloat(f.total?.integerValue || f.total?.doubleValue || 0),
               status: f.status?.stringValue || 'pending',
               assignedTo: f.assignedTo?.stringValue || null,
@@ -596,7 +685,10 @@ export class DataStore {
       if (orders.length > 0) {
         orders.sort((a, b) => new Date(b.date) - new Date(a.date));
         this.orders = orders;
-        writeJsonFile('orders.json', this.orders);
+        this.writeOrdersToStorage();
+        if (isPqEncryptionEnabled() && hasPlaintextOrders) {
+          await Promise.allSettled(this.orders.map(order => this.saveOrderToFirestore(order)));
+        }
         console.log(`Synced ${this.orders.length} orders from Firestore successfully.`);
       }
     } catch (err) {
@@ -649,9 +741,27 @@ export class DataStore {
     }
   }
 
-  // --- Products CRUD ---
+  // --- Products CRUD & Homepage Ordering ---
+  getHomeOrderedProducts(list = this.products) {
+    const numbered = [];
+    const rest = [];
+    for (const p of list) {
+      if (p.homeOrder && p.homeOrder > 0) {
+        numbered.push(p);
+      } else {
+        rest.push(p);
+      }
+    }
+    numbered.sort((a, b) => a.homeOrder - b.homeOrder);
+    return [...numbered, ...rest];
+  }
+
   getAllProducts() {
-    return this.products;
+    return this.getHomeOrderedProducts(this.products);
+  }
+
+  getFeaturedProducts() {
+    return this.getHomeOrderedProducts(this.products.filter(p => p.featured));
   }
 
   getProductById(id) {
@@ -660,9 +770,78 @@ export class DataStore {
 
   getProductsByCategory(category) {
     if (!category || category === 'home' || category === 'all') {
-      return this.products;
+      return this.getAllProducts();
     }
-    return this.products.filter(p => p.category === category);
+    return this.getHomeOrderedProducts(this.products.filter(p => p.category === category));
+  }
+
+  applyOrderExchange(targetProduct, requestedOrder) {
+    const cleanTargetOrder = (requestedOrder !== undefined && requestedOrder !== null && requestedOrder !== '' && Number(requestedOrder) > 0)
+      ? Math.floor(Number(requestedOrder))
+      : null;
+
+    const oldOrder = targetProduct.homeOrder && targetProduct.homeOrder > 0 ? targetProduct.homeOrder : null;
+    if (cleanTargetOrder === oldOrder) {
+      return { swappedWith: null };
+    }
+
+    let swappedWith = null;
+    if (cleanTargetOrder !== null) {
+      const occupant = this.products.find(p => p.id !== targetProduct.id && p.homeOrder === cleanTargetOrder);
+      if (occupant) {
+        if (oldOrder !== null) {
+          occupant.homeOrder = oldOrder;
+        } else {
+          const maxOrder = this.products.reduce((max, p) => Math.max(max, p.homeOrder || 0), 0);
+          occupant.homeOrder = maxOrder + 1;
+        }
+        swappedWith = occupant;
+      }
+    }
+
+    targetProduct.homeOrder = cleanTargetOrder;
+    return { swappedWith };
+  }
+
+  updateProductHomeDisplay(id, { featured, homeOrder }, performedBy = 'admin') {
+    const index = this.products.findIndex(p => p.id === id);
+    if (index === -1) return null;
+
+    const target = this.products[index];
+    if (featured !== undefined) {
+      target.featured = Boolean(featured);
+    }
+
+    let swappedWith = null;
+    if (homeOrder !== undefined) {
+      const result = this.applyOrderExchange(target, homeOrder);
+      swappedWith = result.swappedWith;
+    }
+
+    target.updatedAt = new Date().toISOString();
+    this.products[index] = this.normalizeProduct(target);
+    const updatedTarget = this.products[index];
+
+    if (swappedWith) {
+      const occIdx = this.products.findIndex(p => p.id === swappedWith.id);
+      if (occIdx !== -1) {
+        this.products[occIdx].updatedAt = new Date().toISOString();
+        this.products[occIdx] = this.normalizeProduct(this.products[occIdx]);
+        swappedWith = this.products[occIdx];
+        trackPendingWrite(this.saveProductToFirestore(swappedWith).catch(() => {}));
+      }
+    }
+
+    writeJsonFile('products_cache.json', this.products);
+    trackPendingWrite(this.saveProductToFirestore(updatedTarget).catch(() => {}));
+    trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
+
+    const summary = swappedWith
+      ? `Set "${updatedTarget.name}" to #${updatedTarget.homeOrder} (exchanged with "${swappedWith.name}", now #${swappedWith.homeOrder})`
+      : `Updated homepage display for "${updatedTarget.name}" (featured=${updatedTarget.featured}, #${updatedTarget.homeOrder ?? 'none'})`;
+    this.logActivity('HOME_DISPLAY_UPDATED', summary, performedBy);
+
+    return { product: updatedTarget, swappedWith };
   }
 
   searchProducts(query) {
@@ -680,27 +859,45 @@ export class DataStore {
     const newProduct = this.normalizeProduct({
       id,
       ...productData,
+      homeOrder: null,
       addedAt: new Date().toISOString(),
       addedBy: performedBy
     });
 
     this.products.unshift(newProduct);
+    let swappedWith = null;
+    if (productData.homeOrder !== undefined && productData.homeOrder !== null && productData.homeOrder !== '') {
+      const swapRes = this.applyOrderExchange(this.products[0], productData.homeOrder);
+      swappedWith = swapRes.swappedWith;
+      this.products[0] = this.normalizeProduct(this.products[0]);
+      if (swappedWith) {
+        const occIdx = this.products.findIndex(p => p.id === swappedWith.id);
+        if (occIdx !== -1) {
+          this.products[occIdx] = this.normalizeProduct(this.products[occIdx]);
+          trackPendingWrite(this.saveProductToFirestore(this.products[occIdx]).catch(() => {}));
+        }
+      }
+    }
+
     writeJsonFile('products_cache.json', this.products);
     this.logActivity('PRODUCT_ADDED', `Product "${newProduct.name}" added`, performedBy);
 
     // Persist to Firestore if configured
-    trackPendingWrite(this.saveProductToFirestore(newProduct).catch(() => {}));
+    trackPendingWrite(this.saveProductToFirestore(this.products[0]).catch(() => {}));
     trackPendingWrite(this.saveStoreMetaToFirestore({ productsChanged: true }).catch(() => {}));
-    return newProduct;
+    return this.products[0];
   }
 
   updateProduct(id, productData, performedBy = 'admin') {
     const index = this.products.findIndex(p => p.id === id);
     if (index === -1) return null;
 
+    const existing = this.products[index];
+    const requestedHomeOrder = productData.homeOrder;
     const merged = {
-      ...this.products[index],
+      ...existing,
       ...productData,
+      homeOrder: existing.homeOrder ?? null,
       id,
       updatedAt: new Date().toISOString()
     };
@@ -712,6 +909,17 @@ export class DataStore {
         ...v,
         basePrice: parseFloat(v.originalPrice || v.price || 0)
       }));
+    }
+
+    if (requestedHomeOrder !== undefined) {
+      const swapRes = this.applyOrderExchange(merged, requestedHomeOrder);
+      if (swapRes.swappedWith) {
+        const occIdx = this.products.findIndex(p => p.id === swapRes.swappedWith.id);
+        if (occIdx !== -1) {
+          this.products[occIdx] = this.normalizeProduct(this.products[occIdx]);
+          trackPendingWrite(this.saveProductToFirestore(this.products[occIdx]).catch(() => {}));
+        }
+      }
     }
 
     const updated = this.normalizeProduct(merged);
@@ -770,6 +978,8 @@ export class DataStore {
         price: { integerValue: String(Math.round(p.basePrice ?? p.price ?? 0)) },
         weight: Number.isInteger(weightVal) ? { integerValue: String(weightVal) } : { doubleValue: weightVal },
         weightUnit: { stringValue: p.weightUnit || (this.isOilCategory(p.category) ? 'ml' : 'g') },
+        featured: { booleanValue: Boolean(p.featured) },
+        homeOrder: { integerValue: String(p.homeOrder && p.homeOrder > 0 ? p.homeOrder : 0) },
         description: { stringValue: p.description || '' },
         image: { stringValue: p.image || '' }
       };
@@ -825,8 +1035,11 @@ export class DataStore {
       ...orderData
     };
     this.orders.unshift(newOrder);
-    writeJsonFile('orders.json', this.orders);
+    this.writeOrdersToStorage();
     this.logActivity('ORDER_CREATED', `New order #${id} placed for Rs.${newOrder.total}`, newOrder.customer?.email || 'guest');
+    trackPendingWrite(this.saveOrderToFirestore(newOrder).catch(err => {
+      console.warn('Firestore order write warning:', err.message);
+    }));
     return newOrder;
   }
 
@@ -842,30 +1055,126 @@ export class DataStore {
       order.fulfilledBy = performedBy;
     }
 
-    writeJsonFile('orders.json', this.orders);
+    this.writeOrdersToStorage();
     this.logActivity('ORDER_UPDATED', `Order #${orderId} marked as ${status}`, performedBy);
 
     // Sync status change to Firestore
-    this.saveOrderStatusToFirestore(orderId, status, assignedTo, performedBy).catch(() => {});
+    trackPendingWrite(this.saveOrderStatusToFirestore(orderId, status, assignedTo, performedBy).catch(err => {
+      console.warn('Firestore order status sync warning:', err.message);
+    }));
     return order;
+  }
+
+  async saveOrderToFirestore(order) {
+    if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
+
+    const numberField = (value) => {
+      const number = Number(value || 0);
+      return Number.isInteger(number)
+        ? { integerValue: String(number) }
+        : { doubleValue: String(number) };
+    };
+    const stringField = (value) => ({ stringValue: String(value ?? '') });
+    const nullableStringField = (value) => value === null || value === undefined
+      ? { nullValue: 'NULL_VALUE' }
+      : stringField(value);
+    const itemFields = (item) => ({
+      id: stringField(item.id),
+      originalProductId: nullableStringField(item.originalProductId),
+      name: stringField(item.name),
+      category: stringField(item.category),
+      variantSize: nullableStringField(item.variantSize),
+      quantity: numberField(item.quantity),
+      salePrice: numberField(item.salePrice),
+      originalPrice: numberField(item.originalPrice),
+      lineTotal: numberField(item.lineTotal),
+      image: stringField(item.image),
+      isCustomFormula: { booleanValue: Boolean(item.isCustomFormula) }
+    });
+
+    let fields;
+    if (isPqEncryptionEnabled()) {
+      const envelope = encryptJson(order);
+      fields = {
+        date: stringField(order.date),
+        status: stringField(order.status || 'pending'),
+        encryption: stringField(envelope.algorithm),
+        encryptedPayload: {
+          mapValue: {
+            fields: {
+              version: numberField(envelope.version),
+              algorithm: stringField(envelope.algorithm),
+              keyId: stringField(envelope.keyId),
+              kemCiphertext: stringField(envelope.kemCiphertext),
+              iv: stringField(envelope.iv),
+              authTag: stringField(envelope.authTag),
+              ciphertext: stringField(envelope.ciphertext)
+            }
+          }
+        }
+      };
+    } else {
+      fields = {
+        date: stringField(order.date),
+        status: stringField(order.status || 'pending'),
+        assignedTo: nullableStringField(order.assignedTo),
+        paymentMethod: stringField(order.paymentMethod || 'Cash on Delivery'),
+        subtotal: numberField(order.subtotal),
+        shipping: numberField(order.shipping),
+        total: numberField(order.total),
+        customer: {
+          mapValue: {
+            fields: {
+              name: stringField(order.customer?.name),
+              email: stringField(order.customer?.email),
+              phone: stringField(order.customer?.phone),
+              address: stringField(order.customer?.address)
+            }
+          }
+        },
+        items: {
+          arrayValue: {
+            values: Array.isArray(order.items)
+              ? order.items.map(item => ({ mapValue: { fields: itemFields(item) } }))
+              : []
+          }
+        }
+      };
+    }
+
+    const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/orders/${encodeURIComponent(order.id)}?key=${encodeURIComponent(FIREBASE_API_KEY)}`;
+    const response = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields })
+    });
+    if (!response.ok) {
+      throw new Error(`Firestore order write failed with status ${response.status}`);
+    }
   }
 
   async saveOrderStatusToFirestore(orderId, status, assignedTo, performedBy) {
     if (!FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) return;
     try {
-      const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/orders/${orderId}?updateMask.fieldPaths=status&updateMask.fieldPaths=fulfilledBy&updateMask.fieldPaths=fulfilledAt&key=${FIREBASE_API_KEY}`;
+      const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/orders/${encodeURIComponent(orderId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=assignedTo&updateMask.fieldPaths=fulfilledBy&updateMask.fieldPaths=fulfilledAt&key=${encodeURIComponent(FIREBASE_API_KEY)}`;
       const fields = {
         status: { stringValue: status || 'pending' },
+        assignedTo: assignedTo === null || assignedTo === undefined
+          ? { nullValue: 'NULL_VALUE' }
+          : { stringValue: String(assignedTo) },
         fulfilledBy: { stringValue: performedBy || 'admin' },
         fulfilledAt: { stringValue: new Date().toISOString() }
       };
-      await fetch(url, {
+      const response = await fetch(url, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fields })
       });
+      if (!response.ok) {
+        throw new Error(`Firestore order status write failed with status ${response.status}`);
+      }
     } catch (err) {
-      console.warn('Firestore order status sync warning:', err.message);
+      throw err;
     }
   }
 
@@ -925,16 +1234,39 @@ export class DataStore {
   }
 
   addCategory(name, slug, performedBy = 'admin') {
+    const cleanName = String(name || '').trim().slice(0, 60);
+    const cleanSlug = String(slug || cleanName)
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    const RESERVED_SLUGS = new Set([
+      'home', 'all', 'admin', 'api', 'cart', 'checkout', 'login', 'search',
+      'contact', 'book-appointment', 'appointment', 'product', 'category',
+      'shipping-policy', 'returns-policy', 'privacy-policy', 'terms', 'health'
+    ]);
+
+    if (!cleanName || !cleanSlug) {
+      return { error: 'Valid category name and URL slug are required' };
+    }
+    if (RESERVED_SLUGS.has(cleanSlug)) {
+      return { error: `Category slug "${cleanSlug}" is reserved` };
+    }
+    if (this.categories.some(c => c.slug === cleanSlug || c.id === cleanSlug)) {
+      return { error: `Category "${cleanSlug}" already exists` };
+    }
+
     const newCat = {
-      id: slug,
-      name,
-      slug,
+      id: cleanSlug,
+      name: cleanName,
+      slug: cleanSlug,
       addedAt: new Date().toISOString()
     };
     this.categories.push(newCat);
     writeJsonFile('categories.json', this.categories);
-    this.logActivity('CATEGORY_ADDED', `Category "${name}" added`, performedBy);
-    return newCat;
+    trackPendingWrite(this.saveStoreMetaToFirestore({ categoriesChanged: true }).catch(() => {}));
+    this.logActivity('CATEGORY_ADDED', `Category "${cleanName}" (/${cleanSlug}) added`, performedBy);
+    return { category: newCat };
   }
 
   deleteCategory(categoryId, performedBy = 'admin') {
@@ -942,6 +1274,7 @@ export class DataStore {
     if (idx === -1) return false;
     const removed = this.categories.splice(idx, 1)[0];
     writeJsonFile('categories.json', this.categories);
+    trackPendingWrite(this.saveStoreMetaToFirestore({ categoriesChanged: true }).catch(() => {}));
     this.logActivity('CATEGORY_DELETED', `Category "${removed.name}" deleted`, performedBy);
     return true;
   }

@@ -141,7 +141,31 @@ async function loadAdmins() {
 
 async function loadCategories() {
     const res = await fetch('/api/categories');
-    if (res.ok) categoriesList = await res.json();
+    if (res.ok) {
+        categoriesList = await res.json();
+        populateProductCategorySelects();
+    }
+}
+
+function populateProductCategorySelects() {
+    const selects = [
+        document.getElementById('product-category'),
+        document.getElementById('edit-product-category'),
+        document.getElementById('campaign-category')
+    ].filter(Boolean);
+    selects.forEach(select => {
+        const selectedValue = select.value;
+        select.replaceChildren();
+        categoriesList.forEach(category => {
+            const option = document.createElement('option');
+            option.value = category.slug;
+            option.textContent = category.name;
+            select.appendChild(option);
+        });
+        if (selectedValue && categoriesList.some(category => category.slug === selectedValue)) {
+            select.value = selectedValue;
+        }
+    });
 }
 
 async function loadActivityLog() {
@@ -258,7 +282,11 @@ function renderAdminProductsList(searchQuery) {
         return;
     }
 
-    let productsToRender = allProducts.slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    let productsToRender = allProducts.slice().sort((a, b) => {
+        const aOrder = Number.isInteger(a.homeOrder) && a.homeOrder > 0 ? a.homeOrder : Number.MAX_SAFE_INTEGER;
+        const bOrder = Number.isInteger(b.homeOrder) && b.homeOrder > 0 ? b.homeOrder : Number.MAX_SAFE_INTEGER;
+        return aOrder - bOrder || (a.name || '').localeCompare(b.name || '');
+    });
     if (query) {
         productsToRender = productsToRender.filter(p =>
             (p.name || '').toLowerCase().includes(query) ||
@@ -296,6 +324,7 @@ function renderAdminProductsList(searchQuery) {
                     <h4>${escapeHtml(product.name)}</h4>
                     <p>Base Price: Rs.${(product.basePrice ?? product.originalPrice ?? product.price ?? 0).toFixed(2)} | Category: ${escapeHtml(product.category)}${escapeHtml(variantsInfo)}</p>
                     <p style="font-size:12px; color:#888;">ID: ${escapeHtml(product.id)}</p>
+                    <p style="font-size:12px; color:#1b4332; font-weight:600;">Home position: ${product.homeOrder || 'Not numbered'} &bull; ${product.featured ? 'Featured on home' : 'Not featured'}</p>
                 </div>
             </div>
             <div class="admin-product-actions">
@@ -328,6 +357,8 @@ function openEditModal(product) {
     const editUnitEl = document.getElementById('edit-product-weight-unit');
     if (editUnitEl) editUnitEl.value = defaultUnit;
     document.getElementById('edit-product-category').value = product.category;
+    document.getElementById('edit-product-home-order').value = product.homeOrder || '';
+    document.getElementById('edit-product-featured').checked = Boolean(product.featured);
     document.getElementById('edit-product-description').value = product.description;
 
     const filename = product.image ? (product.image.startsWith('/banners/') || product.image.startsWith('/uploads/') ? product.image : product.image.split('/').pop()) : '';
@@ -619,7 +650,8 @@ function renderCategoryManagement() {
         const res = await authFetch('/api/admin/categories', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, slug })
         });
-        if (!res.ok) { showAlert('Failed to add category.'); return; }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) { showAlert(data.error || 'Failed to add category.'); return; }
         await loadCategories();
         showAlert('Category added successfully!');
         renderCategoryManagement();
@@ -863,6 +895,8 @@ document.getElementById('add-product-form')?.addEventListener('submit', async (e
         weight: parseFloat(document.getElementById('product-weight').value) || 0,
         weightUnit,
         category,
+        homeOrder: document.getElementById('product-home-order').value || null,
+        featured: document.getElementById('product-featured').checked,
         image: normalizeImageInput(document.getElementById('product-image-filename').value),
         description: document.getElementById('product-description').value,
         variants
@@ -895,6 +929,8 @@ document.getElementById('edit-product-form')?.addEventListener('submit', async (
         weight: parseFloat(document.getElementById('edit-product-weight').value) || 0,
         weightUnit,
         category,
+        homeOrder: document.getElementById('edit-product-home-order').value || null,
+        featured: document.getElementById('edit-product-featured').checked,
         image: normalizeImageInput(document.getElementById('edit-product-image-filename').value),
         description: document.getElementById('edit-product-description').value,
         variants

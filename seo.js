@@ -8,6 +8,19 @@ const __dirname = (typeof import.meta !== 'undefined' && import.meta.url)
 const ROOT_DIR = path.resolve(__dirname, '.');
 
 const SITE_URL = (process.env.SITE_URL || 'https://mubarakpansar.store').replace(/\/$/, '');
+const DEFAULT_STORE_THUMBNAIL = `${SITE_URL}/banners/mubarak-pansar-thumbnail.jpg`;
+
+const CATEGORY_IMAGES = {
+  'dry-fruits': `${SITE_URL}/banners/collection-1.webp`,
+  'herbal-tea': `${SITE_URL}/banners/collection-2.webp`,
+  'honey': `${SITE_URL}/banners/collection-3.webp`,
+  'seeds': `${SITE_URL}/banners/collection-4.webp`,
+  'supplements': `${SITE_URL}/banners/collection-5.webp`,
+  'essential-oils': `${SITE_URL}/banners/collection-6.webp`,
+  'cold-pressed-oil': `${SITE_URL}/banners/Banner2.webp`,
+  'herbs': `${SITE_URL}/banners/Banner1.webp`,
+  'custom-formula': DEFAULT_STORE_THUMBNAIL
+};
 
 const CATEGORY_SLUGS = new Set([
   'dry-fruits',
@@ -193,6 +206,103 @@ function buildProductListSchema(products, listName) {
   return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
 }
 
+function buildBreadcrumbSchema(items) {
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: item.name,
+      item: item.url
+    }))
+  };
+  return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
+}
+
+function buildWebPageSchema(title, description, canonicalUrl, imageUrl, extra = {}) {
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': extra.pageType || 'WebPage',
+    name: title,
+    description,
+    url: canonicalUrl,
+    primaryImageOfPage: {
+      '@type': 'ImageObject',
+      url: imageUrl
+    },
+    isPartOf: {
+      '@type': 'WebSite',
+      name: 'Mubarak Pansar',
+      url: `${SITE_URL}/`
+    },
+    ...extra.fields
+  };
+  return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
+}
+
+function buildHomeSitelinksSchema() {
+  const navItems = [
+    { name: 'Dry Fruits', url: `${SITE_URL}/dry-fruits` },
+    { name: 'Book Hakeem Appointment', url: `${SITE_URL}/book-appointment` },
+    { name: 'Herbal Tea', url: `${SITE_URL}/herbal-tea` },
+    { name: 'Pure Honey', url: `${SITE_URL}/honey` },
+    { name: 'Seeds', url: `${SITE_URL}/seeds` },
+    { name: 'Herbal Supplements', url: `${SITE_URL}/supplements` },
+    { name: 'Cold Pressed Oil', url: `${SITE_URL}/cold-pressed-oil` },
+    { name: 'Essential Oils', url: `${SITE_URL}/essential-oils` },
+    { name: 'Herbs & Jari Booti', url: `${SITE_URL}/herbs` },
+    { name: 'Custom Herbal Formula', url: `${SITE_URL}/custom-formula` },
+    { name: 'Contact Us', url: `${SITE_URL}/contact` }
+  ];
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'Mubarak Pansar Main Sections',
+    itemListElement: navItems.map((item, idx) => ({
+      '@type': 'SiteNavigationElement',
+      position: idx + 1,
+      name: item.name,
+      url: item.url
+    }))
+  };
+  return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
+}
+
+function buildHomeFaqSchema() {
+  const faqs = [
+    {
+      q: 'Does Mubarak Pansar deliver across Pakistan?',
+      a: 'Yes. Mubarak Pansar delivers nationwide across Pakistan from Karachi (Gulshan-e-Iqbal Block 13C) via Cash on Delivery. Shipping is Rs. 200 below Rs. 2,000 and free on orders Rs. 2,000+.'
+    },
+    {
+      q: 'Can I book a Hakeem consultation online?',
+      a: 'Yes. You can book an online appointment with Hakeem Syed Asim Ali (Lecturer, Faculty of Eastern Medicine) Monday to Saturday, 6 PM to 9 PM.'
+    },
+    {
+      q: 'Can I order custom herbal powder or jari booti mixes?',
+      a: 'Yes. Use the Custom Herbal Formula Builder on mubarakpansar.store to select your herbs, powder or whole form, and exact gram weights.'
+    },
+    {
+      q: 'Where is Mubarak Pansar located?',
+      a: 'Mubarak Pansar is located at Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi 75300, Pakistan. Phone/WhatsApp: +92-345-2233930.'
+    }
+  ];
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map(item => ({
+      '@type': 'Question',
+      name: item.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.a
+      }
+    }))
+  };
+  return `\n    <script type="application/ld+json">\n    ${JSON.stringify(payload)}\n    </script>`;
+}
+
 function renderSsrProductCards(products) {
   if (!Array.isArray(products) || products.length === 0) {
     return '<p style="text-align: center; color: #666; padding: 20px 0;">No products found in this category.</p>';
@@ -238,6 +348,59 @@ function renderSsrProductCards(products) {
   }).join('\n');
 }
 
+function injectDynamicCategoriesInHtml(html, categories = []) {
+  const customCats = Array.isArray(categories)
+    ? categories.filter(c => c && c.slug && !CATEGORY_SLUGS.has(c.slug))
+    : [];
+  if (customCats.length === 0) return html;
+
+  const desktopLinks = customCats
+    .map(c => `<li><a class="nav-link" href="/${escapeHtml(c.slug)}" data-route="/${escapeHtml(c.slug)}">${escapeHtml(String(c.name || c.slug).toUpperCase())}</a></li>`)
+    .join('\n                    ');
+  html = html.replace(
+    '<li><a class="nav-link appointment-nav-link"',
+    `${desktopLinks}\n                    <li><a class="nav-link appointment-nav-link"`
+  );
+
+  const mobileLinks = customCats
+    .map(c => `<a class="mobile-menu-item" href="/${escapeHtml(c.slug)}" data-route="/${escapeHtml(c.slug)}" onclick="closeMobileMenu();">${escapeHtml(String(c.name || c.slug).toUpperCase())}</a>`)
+    .join('\n                    ');
+  html = html.replace(
+    '<a class="mobile-menu-item" href="/contact"',
+    `${mobileLinks}\n                    <a class="mobile-menu-item" href="/contact"`
+  );
+
+  const footerLinks = customCats
+    .map(c => `<li><a href="/${escapeHtml(c.slug)}" data-route="/${escapeHtml(c.slug)}">${escapeHtml(c.name || c.slug)}</a></li>`)
+    .join('\n                        ');
+  html = html.replace(
+    '<li><a href="/supplements" data-route="/supplements">Supplements</a></li>',
+    `<li><a href="/supplements" data-route="/supplements">Supplements</a></li>\n                        ${footerLinks}`
+  );
+
+  const pageBlocks = customCats
+    .filter(c => !html.includes(`id="${c.slug}-page"`))
+    .map(c => `
+        <div class="page hidden" id="${escapeHtml(c.slug)}-page">
+            <div class="page-header">
+                <div class="container">
+                    <h2>${escapeHtml(c.name || c.slug)}</h2>
+                </div>
+            </div>
+            <div class="page-content">
+                <div class="container">
+                    <div class="product-grid" id="${escapeHtml(c.slug)}-grid"></div>
+                </div>
+            </div>
+        </div>`)
+    .join('\n');
+  if (pageBlocks) {
+    html = html.replace('    </main>', `${pageBlocks}\n    </main>`);
+  }
+
+  return html;
+}
+
 function activateSubpageInHtml(html, pageId, customH1) {
   // Hide homepage and demote homepage H1 to H2 so the page keeps strictly 1 H1
   html = html.replace('<div class="page" id="home-page">', '<div class="page hidden" id="home-page">');
@@ -278,12 +441,14 @@ function activateSubpageInHtml(html, pageId, customH1) {
 
 export function renderPageWithMeta(urlPath, store) {
   let html = getBaseHtml();
+  const categories = store.getCategories ? store.getCategories() : [];
+  html = injectDynamicCategoriesInHtml(html, categories);
   const cleanPath = urlPath.split('?')[0].replace(/\/$/, '') || '/';
 
-  let title = 'Mubarak Pansar | Online Pansar Store in Karachi, Pakistan';
-  let description = 'Shop dry fruits, herbal tea, honey, seeds, cold-pressed oils, and raw herbs at Mubarak Pansar, an online pansar store in Karachi. Free shipping over Rs.2000.';
+  let title = 'Mubarak Pansar | Best Online Pansar Store in Pakistan & Karachi';
+  let description = 'Mubarak Pansar is a trusted online pansar store in Pakistan delivering pure herbs (jari booti), dry fruits, Sidr honey, cold-pressed oils, custom formulas & Hakeem consultations nationwide from Karachi. Free shipping above Rs. 2,000.';
   let canonicalUrl = `${SITE_URL}${cleanPath === '/' ? '/' : cleanPath}`;
-  let ogImage = `${SITE_URL}/banners/logo.png`;
+  let ogImage = DEFAULT_STORE_THUMBNAIL;
   let structuredData = '';
   let isNoindex = NOINDEX_PATHS.has(cleanPath);
   let statusCode = 200;
@@ -312,22 +477,58 @@ export function renderPageWithMeta(urlPath, store) {
     html = html.replace(/<div class="promo-announcement-bar">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/i, barHtml);
   }
 
-  // 1. Homepage (/) -> Inject first 24 SSR products into #all-products-grid to keep HTML compact & CWV fast
+  const matchedCategory = categories.find(c => c.slug === maybeCatSlug);
+
+  // 1. Homepage (/) -> Inject Featured Products + first 24 home-ordered SSR products
   if (cleanPath === '/') {
-    const featuredProducts = store.getAllProducts().slice(0, 24);
-    const ssrHomeGrid = renderSsrProductCards(featuredProducts);
+    const featuredProducts = store.getFeaturedProducts ? store.getFeaturedProducts() : [];
+    if (featuredProducts.length > 0) {
+      const ssrFeaturedGrid = renderSsrProductCards(featuredProducts);
+      html = html.replace(
+        '<section class="featured-products page-content hidden" id="featured-products-section">',
+        '<section class="featured-products page-content" id="featured-products-section">'
+      );
+      html = html.replace(
+        '<div class="product-grid" id="featured-products-grid"></div>',
+        `<div class="product-grid" id="featured-products-grid">${ssrFeaturedGrid}</div>`
+      );
+    }
+
+    const topAllProducts = store.getAllProducts().slice(0, 24);
+    const ssrHomeGrid = renderSsrProductCards(topAllProducts);
     html = html.replace(
       '<div class="product-grid" id="all-products-grid"></div>',
       `<div class="product-grid" id="all-products-grid">${ssrHomeGrid}</div>`
     );
-    structuredData = buildProductListSchema(featuredProducts, 'Mubarak Pansar Featured Products');
+
+    const schemaMap = new Map();
+    for (const p of [...featuredProducts, ...topAllProducts]) {
+      if (p && p.id && !schemaMap.has(p.id)) schemaMap.set(p.id, p);
+    }
+    structuredData =
+      buildProductListSchema(Array.from(schemaMap.values()).slice(0, 32), 'Mubarak Pansar Featured & Top Products') +
+      buildHomeSitelinksSchema() +
+      buildHomeFaqSchema();
   }
-  // 2. Category & Custom Formula pages (/:slug)
-  else if (CATEGORY_SLUGS.has(maybeCatSlug)) {
-    const meta = CATEGORY_META[maybeCatSlug];
+  // 2. Category & Custom Formula pages (/:slug, including admin-created custom categories)
+  else if (CATEGORY_SLUGS.has(maybeCatSlug) || matchedCategory) {
+    const meta = CATEGORY_META[maybeCatSlug] || {
+      h1: matchedCategory?.name || maybeCatSlug.replace(/-/g, ' '),
+      title: `${matchedCategory?.name || maybeCatSlug} Online in Karachi | Mubarak Pansar`,
+      desc: `Shop authentic ${matchedCategory?.name || maybeCatSlug} online from Mubarak Pansar in Karachi with nationwide Cash on Delivery.`
+    };
     title = meta.title;
     description = meta.desc;
+    ogImage = CATEGORY_IMAGES[maybeCatSlug] || DEFAULT_STORE_THUMBNAIL;
     html = activateSubpageInHtml(html, maybeCatSlug, meta.h1);
+
+    const catBreadcrumbs = buildBreadcrumbSchema([
+      { name: 'Home', url: `${SITE_URL}/` },
+      { name: meta.h1, url: canonicalUrl }
+    ]);
+    const catWebPage = buildWebPageSchema(title, description, canonicalUrl, ogImage, {
+      pageType: 'CollectionPage'
+    });
 
     if (maybeCatSlug !== 'custom-formula') {
       const catProducts = store.getProductsByCategory(maybeCatSlug);
@@ -336,7 +537,9 @@ export function renderPageWithMeta(urlPath, store) {
         `<div class="product-grid" id="${maybeCatSlug}-grid"></div>`,
         `<div class="product-grid" id="${maybeCatSlug}-grid">${ssrCatGrid}</div>`
       );
-      structuredData = buildProductListSchema(catProducts, meta.h1);
+      structuredData = buildProductListSchema(catProducts, meta.h1) + catBreadcrumbs + catWebPage;
+    } else {
+      structuredData = catBreadcrumbs + catWebPage;
     }
   }
   // 3. Product detail pages (/product/:category/:id)
@@ -423,13 +626,26 @@ export function renderPageWithMeta(urlPath, store) {
   else if (cleanPath === '/book-appointment') {
     title = 'Book Hakeem Consultation in Karachi | Mubarak Pansar';
     description = 'Book an online consultation with Hakeem Syed Asim Ali (Lecturer, Faculty of Eastern Medicine) at Mubarak Pansar Karachi. Mon–Sat, 6 PM – 9 PM.';
+    ogImage = `${SITE_URL}/banners/Banner3.webp`;
     html = activateSubpageInHtml(html, 'appointment', 'Book Consultation with Hakeem Syed Asim Ali');
+    structuredData =
+      buildBreadcrumbSchema([
+        { name: 'Home', url: `${SITE_URL}/` },
+        { name: 'Book Appointment', url: canonicalUrl }
+      ]) +
+      buildWebPageSchema(title, description, canonicalUrl, ogImage);
   }
   // 5. Contact Page (/contact)
   else if (cleanPath === '/contact') {
     title = 'Contact Mubarak Pansar | Gulshan-e-Iqbal Karachi';
     description = 'Visit Mubarak Pansar at Gulshan-e-Iqbal Block 13C, Shop #1, Behind Al-Mustafa Hospital, Karachi, or call +92-345-2233930.';
     html = activateSubpageInHtml(html, 'contact', 'Contact Mubarak Pansar');
+    structuredData =
+      buildBreadcrumbSchema([
+        { name: 'Home', url: `${SITE_URL}/` },
+        { name: 'Contact Us', url: canonicalUrl }
+      ]) +
+      buildWebPageSchema(title, description, canonicalUrl, ogImage, { pageType: 'ContactPage' });
   }
   // 5b. Store Policy Pages (/shipping-policy, /returns-policy, /privacy-policy, /terms)
   else if (['/shipping-policy', '/returns-policy', '/privacy-policy', '/terms'].includes(cleanPath)) {
@@ -480,6 +696,8 @@ export function renderPageWithMeta(urlPath, store) {
   // Update meta tags in <head>
   html = html.replace(/<title>.*?<\/title>/gis, `<title>${escapeHtml(title)}</title>`);
   html = html.replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtml(description)}" />`);
+  html = html.replace(/<meta name="thumbnail" content="[^"]*"\s*\/?>/i, `<meta name="thumbnail" content="${ogImage}" />`);
+  html = html.replace(/<Attribute name="src" value="[^"]*"\s*\/>/i, `<Attribute name="src" value="${ogImage}" />`);
   html = html.replace(/<link rel="canonical" href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${canonicalUrl}" />`);
   html = html.replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${escapeHtml(title)}" />`);
   html = html.replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${escapeHtml(description)}" />`);
@@ -515,24 +733,40 @@ export function generateSitemapXml(store) {
     <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
+    <image:image>
+      <image:loc>${DEFAULT_STORE_THUMBNAIL}</image:loc>
+      <image:title><![CDATA[Mubarak Pansar - Online Herbal & Dry Fruits Store]]></image:title>
+    </image:image>
   </url>
   <url>
     <loc>${SITE_URL}/book-appointment</loc>
     <lastmod>${today}</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+    <priority>0.9</priority>
+    <image:image>
+      <image:loc>${SITE_URL}/banners/Banner3.webp</image:loc>
+      <image:title><![CDATA[Book Hakeem Consultation - Mubarak Pansar]]></image:title>
+    </image:image>
   </url>
   <url>
     <loc>${SITE_URL}/custom-formula</loc>
     <lastmod>${today}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
+    <image:image>
+      <image:loc>${DEFAULT_STORE_THUMBNAIL}</image:loc>
+      <image:title><![CDATA[Custom Herbal Formula - Mubarak Pansar]]></image:title>
+    </image:image>
   </url>
   <url>
     <loc>${SITE_URL}/contact</loc>
     <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
+    <image:image>
+      <image:loc>${DEFAULT_STORE_THUMBNAIL}</image:loc>
+      <image:title><![CDATA[Contact Mubarak Pansar Karachi]]></image:title>
+    </image:image>
   </url>
   <url>
     <loc>${SITE_URL}/shipping-policy</loc>
@@ -563,11 +797,16 @@ export function generateSitemapXml(store) {
   // Category Pages (Clean canonical URLs)
   for (const cat of categories) {
     if (cat.slug === 'custom-formula') continue;
+    const catImg = CATEGORY_IMAGES[cat.slug] || DEFAULT_STORE_THUMBNAIL;
     xml += `  <url>
     <loc>${SITE_URL}/${cat.slug}</loc>
     <lastmod>${today}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
+    <image:image>
+      <image:loc>${catImg}</image:loc>
+      <image:title><![CDATA[${cat.name || cat.slug} - Mubarak Pansar]]></image:title>
+    </image:image>
   </url>\n`;
   }
 

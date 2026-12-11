@@ -98,6 +98,12 @@ class Router {
                 return;
             }
         }
+
+        const slug = path.replace(/^\//, '');
+        if (slug && adminSystem.categories.some(c => c.slug === slug)) {
+            this.showCategory(slug);
+            return;
+        }
         
         // Fallback: Show home without force redirecting
         this.showHome();
@@ -190,6 +196,7 @@ class StoreSession {
                 { id: 'herbs', name: 'Herbs', slug: 'herbs' }
             ];
         }
+        syncDynamicCategoriesToDOM(this.categories);
     }
 
     isSuperAdmin() {
@@ -657,10 +664,92 @@ function updateLoadMoreButton() {
     });
 }
 
+function sortProductsByHomeOrder(products) {
+    return products.slice().sort((firstProduct, secondProduct) => {
+        const firstOrder = Number(firstProduct.homeOrder) > 0 ? Number(firstProduct.homeOrder) : Number.MAX_SAFE_INTEGER;
+        const secondOrder = Number(secondProduct.homeOrder) > 0 ? Number(secondProduct.homeOrder) : Number.MAX_SAFE_INTEGER;
+        return firstOrder - secondOrder;
+    });
+}
+
+function syncDynamicCategoriesToDOM(categories) {
+    if (!Array.isArray(categories) || categories.length === 0) return;
+    const desktopMenu = document.querySelector('.nav-menu');
+    const desktopApptLi = desktopMenu?.querySelector('.appointment-nav-link')?.closest('li');
+    const mobileMenu = document.querySelector('.mobile-menu-items');
+    const mobileContactEl = mobileMenu?.querySelector('a[href="/contact"]');
+    const footerCatUl = document.querySelector('.footer-col:nth-child(2) ul');
+    const mainEl = document.querySelector('main');
+
+    categories.forEach(cat => {
+        if (!cat?.slug) return;
+        const slug = cat.slug;
+        const label = cat.name || slug;
+
+        if (desktopMenu && !desktopMenu.querySelector(`a[href="/${slug}"]`)) {
+            const li = document.createElement('li');
+            li.innerHTML = `<a class="nav-link" href="/${escapeHtml(slug)}" data-route="/${escapeHtml(slug)}">${escapeHtml(label.toUpperCase())}</a>`;
+            if (desktopApptLi) desktopMenu.insertBefore(li, desktopApptLi);
+            else desktopMenu.appendChild(li);
+        }
+
+        if (mobileMenu && !mobileMenu.querySelector(`a[href="/${slug}"]`)) {
+            const a = document.createElement('a');
+            a.className = 'mobile-menu-item';
+            a.href = `/${slug}`;
+            a.setAttribute('data-route', `/${slug}`);
+            a.setAttribute('onclick', 'closeMobileMenu();');
+            a.textContent = label.toUpperCase();
+            if (mobileContactEl) mobileMenu.insertBefore(a, mobileContactEl);
+            else mobileMenu.appendChild(a);
+        }
+
+        if (footerCatUl && !footerCatUl.querySelector(`a[href="/${slug}"]`)) {
+            const li = document.createElement('li');
+            li.innerHTML = `<a href="/${escapeHtml(slug)}" data-route="/${escapeHtml(slug)}">${escapeHtml(label)}</a>`;
+            footerCatUl.appendChild(li);
+        }
+
+        if (mainEl && !document.getElementById(`${slug}-page`)) {
+            const pageDiv = document.createElement('div');
+            pageDiv.className = 'page hidden';
+            pageDiv.id = `${slug}-page`;
+            pageDiv.innerHTML = `
+                <div class="page-header">
+                    <div class="container">
+                        <h2>${escapeHtml(label)}</h2>
+                    </div>
+                </div>
+                <div class="page-content">
+                    <div class="container">
+                        <div class="product-grid" id="${escapeHtml(slug)}-grid"></div>
+                    </div>
+                </div>
+            `;
+            mainEl.appendChild(pageDiv);
+        }
+    });
+
+    if (typeof elements !== 'undefined' && elements) {
+        elements.pages = document.querySelectorAll('.page');
+    }
+}
+
 function ensureHomeRendered(force = false) {
     if (!allProducts.length) return;
+    const featuredSection = document.getElementById('featured-products-section');
+    const featuredProducts = sortProductsByHomeOrder(allProducts.filter(p => p.featured));
+    if (featuredSection) {
+        if (featuredProducts.length > 0) {
+            featuredSection.classList.remove('hidden');
+            renderProducts(featuredProducts, 'featured-products-grid', false);
+        } else {
+            featuredSection.classList.add('hidden');
+        }
+    }
+
     if (force || homeRenderedCount === 0) {
-        const batch = allProducts.slice(0, homeVisibleCount);
+        const batch = sortProductsByHomeOrder(allProducts).slice(0, homeVisibleCount);
         renderProducts(batch, 'all-products-grid', false);
         homeRenderedCount = batch.length;
     }
@@ -1552,7 +1641,7 @@ async function fetchCatalogProducts() {
     try {
         const res = await fetch('/api/products');
         if (!res.ok) throw new Error('API fetch error');
-        allProducts = await res.json();
+        allProducts = sortProductsByHomeOrder(await res.json());
         try {
             localStorage.setItem('cached_products', JSON.stringify(allProducts));
         } catch { /* ignore storage quota */ }
@@ -1560,7 +1649,7 @@ async function fetchCatalogProducts() {
         console.warn("Serving cached products due to network notice:", error);
         const cached = localStorage.getItem('cached_products');
         if (cached) {
-            allProducts = JSON.parse(cached);
+            allProducts = sortProductsByHomeOrder(JSON.parse(cached));
         }
     }
 }
