@@ -50,7 +50,7 @@ const CATEGORY_META = {
   'honey': {
     h1: 'Honey',
     title: 'Natural Honey Online in Karachi | Mubarak Pansar',
-    desc: 'Order Sidr honey, Berry honey, Acacia honey, and Wild Forest honey online from Mubarak Pansar in Karachi. COD available across Pakistan.'
+    desc: 'Shop Sidr, Manuka, Thyme, Lavender and Wildflower honey online in Karachi. Cash on delivery across Pakistan, free shipping above Rs. 2,000.'
   },
   'seeds': {
     h1: 'Seeds',
@@ -445,8 +445,8 @@ export function renderPageWithMeta(urlPath, store) {
   html = injectDynamicCategoriesInHtml(html, categories);
   const cleanPath = urlPath.split('?')[0].replace(/\/$/, '') || '/';
 
-  let title = 'Mubarak Pansar | Best Online Pansar Store in Pakistan & Karachi';
-  let description = 'Mubarak Pansar is a trusted online pansar store in Pakistan delivering pure herbs (jari booti), dry fruits, Sidr honey, cold-pressed oils, custom formulas & Hakeem consultations nationwide from Karachi. Free shipping above Rs. 2,000.';
+  let title = 'Mubarak Pansar | Online Pansar Store in Karachi, Pakistan';
+  let description = "Shop herbs, dry fruits, honey, cold-pressed oils and herbal teas from Karachi's online pansar store. Cash on delivery, free shipping above Rs. 2,000.";
   let canonicalUrl = `${SITE_URL}${cleanPath === '/' ? '/' : cleanPath}`;
   let ogImage = DEFAULT_STORE_THUMBNAIL;
   let structuredData = '';
