@@ -8,7 +8,7 @@ const __dirname = (typeof import.meta !== 'undefined' && import.meta.url)
 const ROOT_DIR = path.resolve(__dirname, '.');
 
 const SITE_URL = (process.env.SITE_URL || 'https://mubarakpansar.store').replace(/\/$/, '');
-const DEFAULT_STORE_THUMBNAIL = `${SITE_URL}/banners/mubarak-pansar-thumbnail.jpg`;
+const DEFAULT_STORE_THUMBNAIL = `${SITE_URL}/uploads/mubarak-pansar-og-1200x630.png`;
 
 const CATEGORY_IMAGES = {
   'dry-fruits': `${SITE_URL}/banners/collection-1.webp`,
@@ -34,18 +34,18 @@ const CATEGORY_SLUGS = new Set([
   'herbs'
 ]);
 
-const NOINDEX_PATHS = new Set(['/cart', '/checkout', '/login', '/search']);
+const NOINDEX_PATHS = new Set(['/cart', '/checkout', '/login', '/search', '/admin']);
 
 const CATEGORY_META = {
   'dry-fruits': {
     h1: 'Dry Fruits',
     title: 'Dry Fruits Online in Karachi | Mubarak Pansar',
-    desc: 'Shop fresh almonds, walnuts, pistachios, dates, and dried figs from Mubarak Pansar in Karachi. Cash on Delivery and free shipping above Rs. 2,000.'
+    desc: 'Order almonds, walnuts, pistachios, pecans and Medjool dates online in Karachi. Cash on delivery, free shipping above Rs. 2,000.'
   },
   'herbal-tea': {
     h1: 'Herbal Tea',
-    title: 'Herbal Tea & Botanical Infusions | Mubarak Pansar',
-    desc: 'Browse chamomile, moringa, hibiscus, peppermint, and green herbal teas at Mubarak Pansar Karachi with nationwide Cash on Delivery across Pakistan.'
+    title: 'Herbal Tea Online in Karachi | Mubarak Pansar',
+    desc: 'Buy Moringa and other herbal teas online in Karachi, packed in 100 g. Cash on delivery across Pakistan, free shipping above Rs. 2,000.'
   },
   'honey': {
     h1: 'Honey',
@@ -69,8 +69,8 @@ const CATEGORY_META = {
   },
   'cold-pressed-oil': {
     h1: 'Cold Pressed Oil',
-    title: 'Cold Pressed Oils in Karachi (30ml-120ml) | Mubarak Pansar',
-    desc: 'Shop kalonji, almond, castor, coconut, walnut, and seed cold-pressed oils in 30ml, 60ml & 120ml bottles from Mubarak Pansar Karachi.'
+    title: 'Cold Pressed Oils Online in Karachi | Mubarak Pansar',
+    desc: 'Shop cold-pressed black sesame, castor, neem and rosehip oils online in Karachi. Cash on delivery across Pakistan, free shipping above Rs. 2,000.'
   },
   'essential-oils': {
     h1: 'Essential Oils',
@@ -79,8 +79,8 @@ const CATEGORY_META = {
   },
   'herbs': {
     h1: 'Herbs & Jari Booti',
-    title: 'Raw Herbs & Jari Booti Online | Mubarak Pansar Karachi',
-    desc: 'Order raw herbs, roots, barks, and traditional pansari jari booti online from Mubarak Pansar in Karachi with nationwide delivery across Pakistan.'
+    title: 'Herbs & Jari Booti Online in Pakistan | Mubarak Pansar',
+    desc: 'Buy raw herbs, powders and jari booti online from a Karachi pansar store. Order by weight, pay on delivery, free shipping above Rs. 2,000.'
   }
 };
 
@@ -625,7 +625,7 @@ export function renderPageWithMeta(urlPath, store) {
   // 4. Book Appointment (/book-appointment)
   else if (cleanPath === '/book-appointment') {
     title = 'Book Hakeem Consultation in Karachi | Mubarak Pansar';
-    description = 'Book an online consultation with Hakeem Syed Asim Ali (Lecturer, Faculty of Eastern Medicine) at Mubarak Pansar Karachi. Mon–Sat, 6 PM – 9 PM.';
+    description = 'Book an online consultation with Hakeem Syed Asim Ali, Faculty of Eastern Medicine. Monday to Saturday, 6 PM to 9 PM. Not for emergencies.';
     ogImage = `${SITE_URL}/banners/Banner3.webp`;
     html = activateSubpageInHtml(html, 'appointment', 'Book Consultation with Hakeem Syed Asim Ali');
     structuredData =
@@ -686,11 +686,22 @@ export function renderPageWithMeta(urlPath, store) {
       '/cart': { id: 'cart', title: 'Shopping Cart | Mubarak Pansar', h1: 'Shopping Cart' },
       '/checkout': { id: 'checkout', title: 'Checkout | Mubarak Pansar', h1: 'Checkout' },
       '/login': { id: 'login', title: 'Account Login | Mubarak Pansar', h1: 'Account Login' },
-      '/search': { id: 'search-results', title: 'Search Products | Mubarak Pansar', h1: 'Search Results' }
+      '/search': { id: 'search-results', title: 'Search Products | Mubarak Pansar', h1: 'Search Results' },
+      '/admin': { id: 'admin', title: 'Admin | Mubarak Pansar', h1: 'Admin' }
     };
     const cfg = pageMap[cleanPath];
     title = cfg.title;
+    description = `${cfg.h1} at Mubarak Pansar. Browse our store and contact us in Karachi for help.`;
     html = activateSubpageInHtml(html, cfg.id, cfg.h1);
+  } else {
+    statusCode = 404;
+    isNoindex = true;
+    title = 'Page Not Found | Mubarak Pansar';
+    description = 'This page could not be found. Visit Mubarak Pansar to browse herbs, honey, dry fruits, oils and herbal tea.';
+    html = html.replace(
+      /<main>[\s\S]*?<\/main>/i,
+      '<main><section class="page" id="not-found-page"><div class="container"><h1>Page not found</h1><p>The page you requested could not be found. <a href="/">Return to Mubarak Pansar home</a>.</p></div></section></main>'
+    );
   }
 
   // Update meta tags in <head>
